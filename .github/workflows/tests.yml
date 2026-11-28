@@ -16,7 +16,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: pip install -e .
       - name: Install CPU torch and timm (linear probe tests)
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install timm==1.0.31
+        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu && pip install timm==1.0.31
       - run: pytest -q
 
       - name: Generate deterministic smoke features
