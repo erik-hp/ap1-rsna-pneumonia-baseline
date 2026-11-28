@@ -1,0 +1,4 @@
+split,patients,images,positives
+test,2352,5637,1324
+train,7932,18303,4020
+val,1168,2744,668

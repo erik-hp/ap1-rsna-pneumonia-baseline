@@ -83,7 +83,7 @@ def select_sample(pat, mode, n_total, n_per_class):
     )
 
 
-def process(pid, target, boxes, dcm_path):
+def process(pid, target, boxes, dcm_path, skip_regions=False):
     """
     Processa uma radiografia:
 
@@ -157,7 +157,7 @@ def process(pid, target, boxes, dcm_path):
 
     regions = []
 
-    for x, y, w, h in windows():
+    for x, y, w, h in ([] if skip_regions else windows()):
 
         # Bounding box candidata na imagem 256x256
         candidate_box = (
@@ -217,6 +217,14 @@ def process(pid, target, boxes, dcm_path):
     }
 
     return manifest, full, regions
+
+
+def _safe_process(pid, target, boxes, dcm_path, skip_regions):
+    """Isola falhas de leitura para listá-las em vez de abortar a extração."""
+    try:
+        return {"result": process(pid, target, boxes, dcm_path, skip_regions)}
+    except Exception as exc:  # noqa: BLE001 - registrado em excluded_files.csv
+        return {"patientId": pid, "error": f"{type(exc).__name__}: {exc}"}
 
 
 def main():
@@ -281,6 +289,16 @@ def main():
         help=(
             "Número de processos paralelos. "
             "-1 utiliza todos os núcleos disponíveis."
+        ),
+    )
+
+    parser.add_argument(
+        "--skip-regions",
+        action="store_true",
+        help=(
+            "Extrai apenas as features da imagem inteira. "
+            "Necessário no treino completo da AP2: as 175 "
+            "janelas por imagem dariam ~4,7 milhões de regiões."
         ),
     )
 
@@ -479,11 +497,11 @@ def main():
         "\nIniciando extração de features..."
     )
 
-    results = Parallel(
+    raw_results = Parallel(
         n_jobs=args.jobs,
         verbose=5,
     )(
-        delayed(process)(
+        delayed(_safe_process)(
             row.patientId,
             int(row.Target),
 
@@ -496,11 +514,33 @@ def main():
                 images_path
                 / f"{row.patientId}.dcm"
             ),
+            args.skip_regions,
         )
 
         for row in sample.itertuples(
             index=False
         )
+    )
+
+    # =========================================================
+    # ARQUIVOS EXCLUÍDOS (CORROMPIDOS OU ILEGÍVEIS)
+    # =========================================================
+
+    # A AP2 permite excluir arquivos corrompidos desde que listados.
+    excluded = [r for r in raw_results if "error" in r]
+    results = [r["result"] for r in raw_results if "error" not in r]
+
+    pd.DataFrame(
+        excluded,
+        columns=["patientId", "error"],
+    ).to_csv(
+        out / "excluded_files.csv",
+        index=False,
+    )
+
+    print(
+        f"\nArquivos excluídos: {len(excluded)} "
+        f"(lista em excluded_files.csv)"
     )
 
     # =========================================================
@@ -628,7 +668,7 @@ def main():
 
     print(
         f"\nPacientes processados: "
-        f"{len(sample)}"
+        f"{len(results)}"
     )
 
     print(

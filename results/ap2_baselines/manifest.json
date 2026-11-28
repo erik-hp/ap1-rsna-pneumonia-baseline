@@ -1,0 +1,29 @@
+{
+  "features": "features_all.csv",
+  "split": "rsna_patient_split_seed42.csv",
+  "configs": {
+    "dummy": [
+      "HOG+LBP+GLCM",
+      "dummy"
+    ],
+    "hog_lbp_random_forest": [
+      "HOG+LBP",
+      "random_forest"
+    ]
+  },
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "inner_cv": "StratifiedGroupKFold(3, shuffle=True, random_state=seed) no treino, grupo = nih_patient_id",
+  "scoring": "average_precision",
+  "threshold_rule": "Youden na valida\u00e7\u00e3o",
+  "bootstrap_unit": "paciente NIH (cluster bootstrap)",
+  "n_boot": 2000,
+  "boot_seed": 42,
+  "python": "3.12.3",
+  "numpy": "2.1.1",
+  "pandas": "2.2.3",
+  "scikit_learn": "1.5.2"
+}

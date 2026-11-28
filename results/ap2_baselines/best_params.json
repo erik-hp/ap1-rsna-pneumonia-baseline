@@ -1,0 +1,20 @@
+{
+  "dummy/seed42": {},
+  "dummy/seed43": {},
+  "dummy/seed44": {},
+  "hog_lbp_random_forest/seed42": {
+    "max_depth": 20,
+    "min_samples_leaf": 4,
+    "n_estimators": 400
+  },
+  "hog_lbp_random_forest/seed43": {
+    "max_depth": 20,
+    "min_samples_leaf": 4,
+    "n_estimators": 400
+  },
+  "hog_lbp_random_forest/seed44": {
+    "max_depth": null,
+    "min_samples_leaf": 4,
+    "n_estimators": 400
+  }
+}
