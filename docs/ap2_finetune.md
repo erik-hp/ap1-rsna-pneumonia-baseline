@@ -36,6 +36,45 @@ As variantes das ablações já estão no mesmo script:
 `--strategy constant|cosine|cosine_llrd` (Seção 4 do enunciado) e
 `--aug none|main|alt` (Seção 5).
 
+## Resultados (Kaggle T4, commit b046551, 3 sementes, teste de 2.352 pacientes NIH)
+
+Média das 3 sementes, com IC 95% por bootstrap de pacientes (2.000 reamostragens).
+Os arquivos estão em `results/ap2_finetune/`.
+
+| Modelo | Regime | AUC-ROC | AUC-PR | LR | Melhor época | Param. treináveis | Tempo (3 sementes) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| HOG+LBP + RF | TP1 retreinado | 0,810 [0,793–0,826] | 0,547 [0,498–0,593] | — | — | — | — |
+| ResNet50-IN1k | congelado (wd estendido) | 0,846 [0,831–0,860] | 0,621 [0,580–0,660] | — | — | 2.049 | — |
+| DINOv2 ViT-B/14 | congelado (wd estendido) | 0,858 [0,843–0,871] | 0,652 [0,610–0,687] | — | — | 1.537 | — |
+| ResNet50-IN1k | ajuste fino | 0,879 [0,864–0,891] | 0,711 [0,671–0,744] | 1e-4 | 3, 3, 3 | 23,5 M | 33 min |
+| XRV DenseNet121-CheXpert | ajuste fino | 0,868 [0,854–0,880] | 0,670 [0,626–0,707] | 3e-4 | 3, 6, 7 | 6,9 M | 38 min |
+| **DINOv2 ViT-B/14** | **ajuste fino** | **0,892 [0,879–0,903]** | **0,729 [0,692–0,759]** | 1e-4 | 6, 6, 5 | 85,7 M | 93 min |
+
+O desvio entre sementes é de no máximo 0,002 de AUC. A incerteza relevante é
+a do bootstrap.
+
+Diferenças pareadas (`scripts/paired_differences.py`, mesmas reamostragens),
+em AUC-ROC:
+
+| Comparação | Diferença [IC 95%] |
+| --- | --- |
+| DINOv2 congelado − ResNet50 congelado | +0,013 [0,006–0,019] |
+| DINOv2 ajuste fino − DINOv2 congelado | +0,034 [0,026–0,042] |
+| ResNet50 ajuste fino − ResNet50 congelado | +0,033 [0,025–0,042] |
+| DINOv2 ajuste fino − ResNet50 ajuste fino (ViT vs CNN) | +0,013 [0,008–0,018] |
+| DINOv2 ajuste fino − XRV ajuste fino (geral vs médico) | +0,024 [0,017–0,031] |
+| ResNet50 ajuste fino − XRV ajuste fino | +0,011 [0,005–0,017] |
+| DINOv2 ajuste fino − RF | +0,082 [0,070–0,094] |
+
+### Leitura crítica
+
+- **Probe com grade estendida** (`results/ap2_linear_probe/`): o weight decay escolhido agora fica dentro da grade (3,0 no DINOv2 nas 3 sementes; 3,0, 0,3 e 0,1 no ResNet50), e as AUCs mudam no máximo +0,002 em relação à 1ª execução. A borda não escondia ganho. No ResNet50 a escolha oscila entre sementes, sinal de que a curva de validação é plana.
+
+- O ajuste fino ajuda as duas famílias na mesma medida (cerca de +0,033). A vantagem do DINOv2 sobre o ResNet50 é pequena (+0,013), mas o IC fica fora de zero, tanto no regime congelado quanto no ajuste fino.
+- **ResNet50 sobreajusta:** a melhor época foi a 3 nas 3 sementes, e a AUC-PR de validação cai depois dela. A LR escolhida (1e-4) é o limite inferior da grade.
+- **XRV fica subajustado:** a perda de treino termina em cerca de 0,67, contra 0,33 do ResNet50, e a LR escolhida (3e-4) é o limite superior da grade. A conclusão "pré-treino médico perde para o geral" vale para *este* orçamento e esta grade. Antes de afirmá-la no artigo, é preciso testar uma LR maior.
+- No DINOv2, as duas LRs da grade empatam na validação (0,731 contra 0,728), então a escolha aí é ruído.
+
 ## Suposições a defender no artigo
 
 - **F3 Modelo médico.** `densenet121-res224-chex` do TorchXRayVision 1.5.7, treinado só no CheXpert (Stanford). Os pesos `-all`, `-nih`, `-rsna`, `-mimic_*`, `-pc`/PadChest e RAD-DINO foram descartados porque incluem o NIH ChestX-ray14, de onde vêm as imagens do RSNA. O código recusa esses pesos. Ponto fraco: não verificamos sobreposição de pacientes entre CheXpert e NIH, só a origem institucional.
