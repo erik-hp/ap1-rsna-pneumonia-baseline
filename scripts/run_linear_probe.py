@@ -9,9 +9,10 @@ Uso (Kaggle, GPU ligada, Internet ligada para baixar pesos do HF Hub):
 Saídas por backbone em <out>/<backbone>/:
   features_{train,val,test}.npy, extraction.json,
   predictions_test.csv (uma linha por paciente x semente),
-  metrics_by_seed.csv, grid_by_seed.json
-e em <out>/: summary.csv (média ± desvio entre sementes + IC 95% bootstrap
-da média das sementes), excluded_images.csv.
+  metrics_by_seed.csv, grid_by_seed.json, bootstrap_test.csv
+e em <out>/: summary.csv (média ± desvio entre sementes + IC 95% por bootstrap
+de pacientes NIH da média das sementes, mesmo estimador e mesmos índices de
+reamostragem de scripts/run_holdout_baselines.py), excluded_images.csv.
 """
 import argparse
 import json
@@ -21,12 +22,12 @@ import numpy as np
 import pandas as pd
 import timm
 import torch
-from sklearn.metrics import average_precision_score, roc_auc_score
 
 from rsna_baseline.dl_data import CachedXrayDataset, build_image_cache
 from rsna_baseline.evaluation import classification_metrics
+from rsna_baseline.holdout import paired_bootstrap, summarize
 from rsna_baseline.linear_probe import (
-    BACKBONES, ProbeConfig, bootstrap_ci, create_backbone, extract_features, run_probe,
+    BACKBONES, ProbeConfig, create_backbone, extract_features, run_probe,
 )
 from rsna_baseline.splits import check_split
 
@@ -42,6 +43,8 @@ def main():
     ap.add_argument("--seeds", default="42,43,44")
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--num-workers", type=int, default=2)
+    ap.add_argument("--n-boot", type=int, default=2000)
+    ap.add_argument("--boot-seed", type=int, default=42, help="igual à dos baselines para IC pareados")
     ap.add_argument("--no-pretrained", action="store_true", help="só para teste de fumaça")
     args = ap.parse_args()
 
@@ -62,11 +65,14 @@ def main():
     if len(failures):
         print(f"ATENÇÃO: {len(failures)} imagens excluídas (listadas em excluded_images.csv)")
     keep = ~split["patientId"].isin(failures["patientId"])
-    counts = split[keep].groupby("split").agg(patients=("patientId", "size"), positives=("Target", "sum"))
+    counts = split[keep].groupby("split").agg(
+        patients=(group_col, "nunique"), images=("patientId", "size"), positives=("Target", "sum"))
     counts.to_csv(out / "counts.csv")
     print(counts)
 
     idx = {s: np.where(keep & (split["split"] == s))[0] for s in ("train", "val", "test")}
+    if not keep[split["split"] == "test"].all():
+        print("ATENÇÃO: imagens de teste excluídas; o IC deixa de ser pareado com os baselines")
     y = split["Target"].to_numpy()
     cfg = ProbeConfig(seeds=tuple(int(s) for s in args.seeds.split(",")))
 
@@ -82,6 +88,8 @@ def main():
             fpath = bdir / f"features_{s}.npy"
             if fpath.exists():
                 feats[s] = np.load(fpath)
+                if len(feats[s]) != len(ii):  # cache de outra partição ou de outra exclusão
+                    raise RuntimeError(f"{fpath} tem {len(feats[s])} linhas, esperado {len(ii)}; apague-o.")
                 continue
             ds = CachedXrayDataset(images, ii, y[ii], mean, std)
             feats[s], info[s] = extract_features(model, ds, args.batch_size, args.num_workers)
@@ -113,20 +121,24 @@ def main():
         (bdir / "grid_by_seed.json").write_text(json.dumps(
             {r["seed"]: r["grid"] for r in results}, indent=2))
 
-        mean_score = preds.groupby("patientId")["y_score"].mean().reindex(pid_te).to_numpy()
-        auc, lo, hi = bootstrap_ci(y_te, mean_score, roc_auc_score, groups=grp_te)
-        ap_, ap_lo, ap_hi = bootstrap_ci(y_te, mean_score, average_precision_score, groups=grp_te)
-        row = {"backbone": name, "regime": "linear_probe", "n_seeds": len(results),
-               "bootstrap_unit": group_col, "n_test_groups": int(pd.unique(grp_te).size)}
-        for col in ["auc_roc", "auc_pr", "sensitivity", "specificity", "f1", "balanced_accuracy"]:
-            row[f"{col}_mean"] = mdf[col].mean()
-            row[f"{col}_std"] = mdf[col].std(ddof=1) if len(mdf) > 1 else np.nan
-        row.update({"auc_roc_seedavg": auc, "auc_roc_ci_low": lo, "auc_roc_ci_high": hi,
-                    "auc_pr_seedavg": ap_, "auc_pr_ci_low": ap_lo, "auc_pr_ci_high": ap_hi})
+        boot = paired_bootstrap(
+            y_te,
+            [r["test_score"] for r in results],
+            [(r["test_score"] >= r["threshold"]).astype(int) for r in results],
+            n_boot=args.n_boot, seed=args.boot_seed, groups=grp_te,
+        )
+        boot.insert(0, "config", name)
+        boot.to_csv(bdir / "bootstrap_test.csv", index=False)
+        row = summarize(mdf, boot)
+        row.insert(0, "config", name)
+        row["regime"] = "linear_probe"
+        row["n_seeds"] = len(results)
+        row["bootstrap_unit"] = group_col
+        row["n_test_groups"] = int(pd.unique(grp_te).size)
         summary.append(row)
-        print(pd.DataFrame([row]).T)
+        print(row.to_string(index=False))
 
-    pd.DataFrame(summary).to_csv(out / "summary.csv", index=False)
+    pd.concat(summary, ignore_index=True).to_csv(out / "summary.csv", index=False)
 
 
 if __name__ == "__main__":
