@@ -65,3 +65,17 @@ def test_split_groups_real_patients_and_cluster_bootstrap():
     s = y + np.random.default_rng(0).normal(0, 1, len(y))
     boot = paired_bootstrap(y, [s], [(s > .5).astype(int)], n_boot=20, seed=0, groups=split["nih_patient_id"])
     assert len(boot) == 20
+
+
+def test_paired_bootstrap_pairs_by_patient_regardless_of_row_order():
+    # baselines e probe ordenam o teste de formas diferentes; o IC só é pareado
+    # se a mesma semente reamostrar os mesmos pacientes NIH.
+    rng = np.random.default_rng(0)
+    g = np.repeat([f"n{i}" for i in range(80)], 2)
+    y = rng.integers(0, 2, len(g))
+    s = y + rng.normal(0, 1, len(g))
+    p = (s > .5).astype(int)
+    perm = rng.permutation(len(g))
+    a = paired_bootstrap(y, [s], [p], n_boot=30, seed=7, groups=g)
+    b = paired_bootstrap(y[perm], [s[perm]], [p[perm]], n_boot=30, seed=7, groups=g[perm])
+    pd.testing.assert_frame_equal(a, b)
