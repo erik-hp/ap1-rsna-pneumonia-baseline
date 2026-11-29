@@ -1,0 +1,5 @@
+# Dependências extras do linear probe / ajuste fino (AP2), além de requirements.txt.
+# Versões usadas nos testes locais (CPU). No Kaggle, as versões efetivas de
+# torch e timm são gravadas em results/.../extraction.json de cada backbone.
+torch==2.15.0
+timm==1.0.31
