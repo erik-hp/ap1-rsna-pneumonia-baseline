@@ -12,7 +12,9 @@
   construção. Isso deve ser dito no artigo; a dispersão relevante vem do
   bootstrap por paciente.
 - S9: BCE com pos_weight = neg/pos do treino (análogo ao class_weight do TP1).
-- S10: weight decay escolhido na validação por AUC-PR (mesmo critério do TP1),
+- S10: weight decay em {0, 1e-4, ..., 1e-1, 0,3, 1, 3, 10} (grade estendida
+  depois que a 1a execução no Kaggle escolheu 0,1, o limite antigo, nas 6
+  execuções) escolhido na validação por AUC-PR (mesmo critério do TP1),
   early stopping na validação; limiar escolhido na validação por Youden (=
   máxima acurácia balanceada). Nada é escolhido no teste.
 """
@@ -80,7 +82,7 @@ def extract_features(model, dataset, batch_size: int = 128, num_workers: int = 2
 
 @dataclass
 class ProbeConfig:
-    weight_decays: tuple[float, ...] = (0.0, 1e-4, 1e-3, 1e-2, 1e-1)
+    weight_decays: tuple[float, ...] = (0.0, 1e-4, 1e-3, 1e-2, 1e-1, 3e-1, 1.0, 3.0, 10.0)
     lr: float = 1e-3
     max_epochs: int = 100
     patience: int = 10

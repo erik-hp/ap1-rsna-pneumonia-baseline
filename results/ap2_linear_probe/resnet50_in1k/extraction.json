@@ -1,0 +1,34 @@
+{
+  "timm_name": "resnet50.tv_in1k",
+  "input_size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "torch": "2.11.0+cu130",
+  "timm": "1.0.31",
+  "train": {
+    "n_images": 18303,
+    "seconds": 32.64707899093628,
+    "device": "Tesla T4",
+    "backbone_params": 23508032
+  },
+  "val": {
+    "n_images": 2744,
+    "seconds": 4.629985332489014,
+    "device": "Tesla T4",
+    "backbone_params": 23508032
+  },
+  "test": {
+    "n_images": 5637,
+    "seconds": 8.868821859359741,
+    "device": "Tesla T4",
+    "backbone_params": 23508032
+  }
+}
