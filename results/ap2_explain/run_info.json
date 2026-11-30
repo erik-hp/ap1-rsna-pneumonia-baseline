@@ -1,0 +1,58 @@
+[
+  {
+    "seconds": 7508.778747320175,
+    "device": "Tesla T4",
+    "torch": "2.11.0+cu130",
+    "n_test": 5637,
+    "n_pos": 1324,
+    "n_rand": 64,
+    "ig_steps": 32,
+    "thresholds": {
+      "resnet50_ft": 0.2809121608734131,
+      "xrv_ft": 0.5358878970146179,
+      "dinov2_ft": 0.2847748696804046,
+      "dinov2_frozen": 0.5722381472587585
+    },
+    "run_dir": "results_explain"
+  },
+  {
+    "seconds": 634.6033565998077,
+    "device": "Tesla T4",
+    "torch": "2.11.0+cu130",
+    "n_test": 5637,
+    "n_pos": 1324,
+    "n_rand": 64,
+    "ig_steps": 32,
+    "thresholds": {
+      "xrv_ft": 0.5358878970146179
+    },
+    "bn_repairs": {
+      "xrv_ft": {
+        "backbone.features.norm0": 59
+      }
+    },
+    "run_dir": "results_explain_xrv"
+  },
+  {
+    "seconds": 6708.2124700546265,
+    "device": "Tesla T4",
+    "torch": "2.11.0+cu130",
+    "n_test": 5637,
+    "n_pos": 1324,
+    "n_rand": 64,
+    "ig_steps": 32,
+    "ig_baseline": "blur",
+    "thresholds": {
+      "resnet50_ft": 0.2809121608734131,
+      "xrv_ft": 0.5358878970146179,
+      "dinov2_ft": 0.2847748696804046,
+      "dinov2_frozen": 0.5722381472587585
+    },
+    "bn_repairs": {
+      "xrv_ft": {
+        "backbone.features.norm0": 59
+      }
+    },
+    "run_dir": "results_explain_igblur"
+  }
+]

@@ -40,12 +40,20 @@ Diferenças pareadas (`results/ap2_ablation/paired_differences.csv`), em AUC-ROC
 | --- | --- |
 | cosseno − constante (efeito do agendador) | +0,042 [0,034–0,049] |
 | cosseno+LLRD − cosseno, com LR 3e-5 no cosseno | +0,009 [0,006–0,012] |
-| cosseno+LLRD − cosseno, com LR 1e-5 no cosseno (só seed 42) | +0,002 [−0,000–0,005] |
+| cosseno+LLRD − cosseno, com LR 1e-5 no cosseno (só seed 42)¹ | +0,002 [−0,000–0,005] |
 | cosseno+LLRD − constante | +0,051 [0,042–0,059] |
+
+¹ Seed 42 contra seed 42 da principal, mesmo bootstrap de pacientes. Não está em `paired_differences.csv`, que
+só tem as configurações de 3 sementes; foi calculado de `lr_check_1e-5/.../predictions_test.csv` com
+`holdout.paired_bootstrap`.
 
 ### Leitura crítica
 
-- **O agendador é o fator que pesa.** Com taxa constante, a AUC cai 0,04–0,05 e o desvio entre sementes sobe
+- **O agendador é o fator que pesa, com uma ressalva igual à do LLRD.** A variante `constant` também escolheu
+  3e-5, a borda inferior da grade, e a taxa constante a 1e-5 ainda não rodou (kernel na fila). O argumento usado
+  abaixo para descontar o LLRD vale aqui também, então o −0,05 é um limite superior do efeito do agendador até essa
+  checagem terminar. Mesmo assim, é improvável que ele some: na validação, a `constant` a 3e-5 (0,652) fica bem
+  abaixo da `cosine` a 3e-5 (0,708), na mesma LR. Com taxa constante, a AUC cai 0,04–0,05 e o desvio entre sementes sobe
   de 0,002 para 0,017. A seed 44 termina com perda de treino 0,85, contra 0,61 no cosseno. Com 1e-4 constante,
   a AUC-PR de validação ficou em 0,54. Sem warmup e sem decaimento, o ViT perde parte das representações
   pré-treinadas logo nas primeiras épocas (validação na época 1: 0,43 com 1e-4 contra 0,55 com 3e-5).

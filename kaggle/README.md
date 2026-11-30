@@ -2,6 +2,20 @@
 
 Scripts enviados como kernels privados (GPU T4, Internet ligada, competição rsna-pneumonia-detection-challenge anexada). Cada um clona o repositório num commit fixo, roda um script de `scripts/` e imprime as saídas pequenas (sem pesos) como tar.gz em base64 no log. Os pesos `weights_seed*.pt` ficam em `/kaggle/working` de cada kernel. O Kaggle aceita no máximo 2 sessões de GPU em lote ao mesmo tempo.
 
+## Explicabilidade (AP2, Seção 6)
+
+| Kernel | Commit | O que faz |
+| --- | --- | --- |
+| `ap2-explain` | 74e8a6e | `run_explain.py` completo (Grad-CAM, IG base preta, rollout, randomização, bordas) nos 4 modelos, 2,1 h |
+| `ap2-explain-xrv` | 1a0854b | só o XRV, com os canais de BN não finitos reestimados no treino (X13), 11 min |
+| `ap2-ig-convergence` | c54e90e | `ig_convergence.py`: 32 a 512 passos, base preta x borrada, 16 positivos |
+| `ap2-explain-igblur` | c54e90e | `run_explain.py --ig-only --ig-baseline blur` nos 4 modelos |
+| `ap2-explain-export` | — | só CPU; reexporta arquivos de `ap2-explain` em pedaços com SHA-256, porque o log da API devolve só os ~5 MB finais |
+
+Os kernels de explicabilidade anexam como dados (`kernelDataSources`) as saídas de `ap2-ft-resnet50`, `ap2-ft-dinov2`, `ap2-ft-xrv-chex-lr2` e `ap2-linear-probe-rsna`, e leem de lá os `weights_seed42.pt` e as features do probe. Nada é retreinado. As três execuções são juntadas por `scripts/merge_explain.py` em `results/ap2_explain/`.
+
+## Ablações (AP2, Seções 4 e 5)
+
 Ablações do DINOv2 (`ap2-abl-dinov2.py`): uma sessão sequencial (8,2 h). O log do Kaggle guarda só o final, então os
 blocos base64 das primeiras configurações se perderam. As saídas foram exportadas por um kernel CPU
 (`ap2-abl-dinov2-export`) que anexa o kernel como dados e imprime um tar.xz por arquivo grande. A checagem da LR

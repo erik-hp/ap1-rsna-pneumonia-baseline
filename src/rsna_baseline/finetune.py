@@ -254,6 +254,26 @@ class FTConfig:
     max_steps_per_epoch: int | None = None  # só para teste de fumaça
 
 
+def compact_state_dict(model: nn.Module) -> dict:
+    """Pesos em fp16 para salvar, mas estatísticas de BatchNorm em fp32.
+
+    A entrada do XRV vai de -1024 a 1024, e a running_var de `norm0` passa de
+    65504 (máximo do fp16): em fp16 ela vira inf e o modelo salvo deixa de
+    reproduzir as predições (bug dos pesos do PR #10, corrigido aqui).
+    Qualquer tensor que não caiba no fp16 também fica em fp32.
+    """
+    out = {}
+    for k, v in model.state_dict().items():
+        if not v.is_floating_point():
+            out[k] = v
+        elif k.endswith(("running_mean", "running_var")):
+            out[k] = v.float()
+        else:
+            h = v.half()
+            out[k] = h if torch.isfinite(h).all() else v.float()
+    return out
+
+
 def _seed_everything(seed: int) -> None:
     import random
 
