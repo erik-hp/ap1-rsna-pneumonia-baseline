@@ -13,3 +13,10 @@ Scripts enviados como kernels privados (GPU T4, Internet ligada, competição rs
 | `ap2-explain-export` | — | só CPU; reexporta arquivos de `ap2-explain` em pedaços com SHA-256, porque o log da API devolve só os ~5 MB finais |
 
 Os kernels de explicabilidade anexam como dados (`kernelDataSources`) as saídas de `ap2-ft-resnet50`, `ap2-ft-dinov2`, `ap2-ft-xrv-chex-lr2` e `ap2-linear-probe-rsna`, e leem de lá os `weights_seed42.pt` e as features do probe. Nada é retreinado. As três execuções são juntadas por `scripts/merge_explain.py` em `results/ap2_explain/`.
+
+## Ablações (AP2, Seções 4 e 5)
+
+Ablações do DINOv2 (`ap2-abl-dinov2.py`): uma sessão sequencial (8,2 h). O log do Kaggle guarda só o final, então os
+blocos base64 das primeiras configurações se perderam. As saídas foram exportadas por um kernel CPU
+(`ap2-abl-dinov2-export`) que anexa o kernel como dados e imprime um tar.xz por arquivo grande. A checagem da LR
+1e-5 usa o mesmo script com `RUNS = [("cosine"|"constant", "main", "1e-5")]` e `--seeds 42` (ou `43,44`).

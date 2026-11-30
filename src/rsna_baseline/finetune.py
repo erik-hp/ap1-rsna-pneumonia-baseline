@@ -334,7 +334,7 @@ def train_finetune(name: str, images: torch.Tensor, idx_tr, y_tr, idx_va, y_va, 
     warmup = int(round(cfg.warmup_epochs * steps_per_epoch))
     gen = torch.Generator(device="cpu").manual_seed(seed)
 
-    history, best = [], {"val_auc_pr": -np.inf}
+    history, best = [], {"val_auc_pr": -np.inf, "val_auc_roc": float("nan"), "best_epoch": 0}
     best_state = None
     step = 0
     t0 = time.time()
@@ -363,25 +363,31 @@ def train_finetune(name: str, images: torch.Tensor, idx_tr, y_tr, idx_va, y_va, 
             run_loss += float(loss.detach()) * len(sel)
             n_seen += len(sel)
         train_sec = time.time() - te
+        train_loss = run_loss / max(n_seen, 1)
+        if not np.isfinite(train_loss):  # antes de avaliar: escores NaN quebrariam a AUC
+            history.append({"epoch": epoch, "train_loss": train_loss, "val_auc_pr": float("nan"),
+                            "val_auc_roc": float("nan"), "train_seconds": train_sec, "lr_top": cfg.lr * f})
+            log(f"[{name} seed={seed} lr={cfg.lr:g}] perda não finita na época {epoch}; interrompendo")
+            break
         s_va = predict(model, images, np.asarray(idx_va), cfg.eval_batch_size, cfg.amp)
         ap = float(average_precision_score(y_va, s_va))
         auc = float(roc_auc_score(y_va, s_va))
-        history.append({"epoch": epoch, "train_loss": run_loss / max(n_seen, 1), "val_auc_pr": ap,
+        history.append({"epoch": epoch, "train_loss": train_loss, "val_auc_pr": ap,
                         "val_auc_roc": auc, "train_seconds": train_sec, "lr_top": cfg.lr * f})
         log(f"[{name} seed={seed} lr={cfg.lr:g}] ep {epoch}/{cfg.epochs} loss {history[-1]['train_loss']:.4f} "
             f"val AUC-PR {ap:.4f} AUC {auc:.4f} ({train_sec:.0f}s)")
-        if not np.isfinite(history[-1]["train_loss"]):
-            log("perda não finita; interrompendo esta configuração")
-            break
         if ap > best["val_auc_pr"]:
             best = {"val_auc_pr": ap, "val_auc_roc": auc, "best_epoch": epoch}
             best_state = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
     if best_state is not None:
         model.load_state_dict(best_state)
-    s_va = predict(model, images, np.asarray(idx_va), cfg.eval_batch_size, cfg.amp)
+        s_va = predict(model, images, np.asarray(idx_va), cfg.eval_batch_size, cfg.amp)
+        threshold = youden_threshold(y_va, s_va)
+    else:  # divergiu antes da 1ª avaliação: val_auc_pr = -inf, a grade escolhe outra LR
+        threshold = 0.5
     info = {
         **best,
-        "threshold": youden_threshold(y_va, s_va),
+        "threshold": threshold,
         "history": history,
         "total_seconds": time.time() - t0,
         "trainable_params": sum(p.numel() for p in model.parameters() if p.requires_grad),
