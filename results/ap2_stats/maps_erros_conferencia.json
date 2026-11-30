@@ -1,0 +1,26 @@
+[
+  {
+    "model": "resnet50_ft",
+    "max_abs_dif_escore": 0.0026091000449943585,
+    "classe_igual": true,
+    "spearman_mapa_vs_salvo_min": 0.9999999999999999,
+    "dif_rel_max_mapa_vs_salvo": 0.00013435962318908423,
+    "n_mapas_conferidos": 3
+  },
+  {
+    "model": "xrv_ft",
+    "max_abs_dif_escore": 0.0021184932754135244,
+    "classe_igual": true,
+    "spearman_mapa_vs_salvo_min": 0.9999999999999999,
+    "dif_rel_max_mapa_vs_salvo": 0.0002764672681223601,
+    "n_mapas_conferidos": 3
+  },
+  {
+    "model": "dinov2_ft",
+    "max_abs_dif_escore": 0.002161300347881312,
+    "classe_igual": true,
+    "spearman_mapa_vs_salvo_min": 0.9999994069372332,
+    "dif_rel_max_mapa_vs_salvo": 0.00031221224344335496,
+    "n_mapas_conferidos": 3
+  }
+]

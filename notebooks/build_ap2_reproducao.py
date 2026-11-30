@@ -522,6 +522,95 @@ display(pd.read_csv(EXPL / "randomization_summary.csv").query("level == 'ref_out
 """)
 
 md(r"""
+### 7.5 Comparações estatísticas, subgrupos e erros típicos (`docs/ap2_estatistica.md`)
+
+**Regenerado dos pesos:** DeLong pareado agrupado por paciente NIH (15 pares, Holm), com os escores do ajuste fino
+regenerados acima (média das 3 sementes) e RF/sondas lidos; AUC e sensibilidade por subgrupo (estimativa pontual);
+Grad-CAM dos 7 casos de erro típicos pré-registrados (`casos_erro_tipicos.csv`) e a figura `fig_erros_tipicos`.
+**Lido:** os IC por bootstrap dos subgrupos (`subgrupos.csv`), redesenhados em `fig_subgrupos`.
+""")
+
+code(r"""
+from rsna_baseline import stats as S
+
+STATS = RES / "ap2_stats"
+spec = importlib.util.spec_from_file_location("run_stats", REPO / "scripts/run_stats.py")
+RS = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(RS)
+meta = pd.read_csv(STATS / "test_metadata.csv", dtype={"group": str, "n_boxes_cat": str})
+pos_te = pd.Series(np.arange(len(te)), index=te.patientId).loc[meta.patientId].to_numpy()
+assert (y_te[pos_te] == meta.y_true.to_numpy()).all()
+scores_st, preds_st, _ = RS.load(meta)           # publicados (RF e sondas continuam estes)
+SHORT = {"resnet_ft": "resnet50_ft", "xrv_ft": "xrv_ft", "dino_ft": "dinov2_ft"}
+for key, name in SHORT.items():
+    scores_st[name] = np.mean([test_s[key][s][pos_te] for s in R.SEEDS], axis=0)
+    preds_st[name] = [preds[key][s][pos_te] for s in R.SEEDS]
+names = list(RS.MODELS)
+pairs = [(b, a) for i, a in enumerate(names) for b in names[i + 1:]]
+dl_new = S.pairwise_delong(meta.y_true.to_numpy(), scores_st, meta.group.to_numpy(), pairs)
+dl_pub = pd.read_csv(STATS / "delong_pareado.csv")
+cmp_delong = pd.DataFrame({"a": dl_new.a, "b": dl_new.b, "dif_regen": dl_new.dif, "dif_pub": dl_pub.dif,
+                           "p_holm_regen": dl_new.p_holm, "p_holm_pub": dl_pub.p_holm})
+cmp_delong["ok"] = ((cmp_delong.dif_regen - cmp_delong.dif_pub).abs() <= R.TOL["paired_diff"]) & \
+    ((cmp_delong.p_holm_regen < 0.05) == (cmp_delong.p_holm_pub < 0.05))
+display(cmp_delong.round(4))
+
+sub_new, _ = S.subgroup_table(meta, {k: scores_st[k] for k in RS.SUBGROUP_MODELS},
+                              {k: preds_st[k] for k in RS.SUBGROUP_MODELS}, n_boot=1)
+sub_pub = pd.read_csv(STATS / "subgrupos.csv", dtype={"nivel": str})
+cmp_sub = sub_new.merge(sub_pub, on=["variavel", "nivel", "modelo"], suffixes=("_regen", "_pub"))
+cmp_sub = cmp_sub[cmp_sub.modelo.isin(SHORT.values())][["variavel", "nivel", "modelo", "auc_roc_regen", "auc_roc_pub",
+                                                      "sensitivity_regen", "sensitivity_pub"]]
+cmp_sub["ok"] = ((cmp_sub.auc_roc_regen - cmp_sub.auc_roc_pub).abs() <= R.TOL["auc"]) & \
+    ((cmp_sub.sensitivity_regen - cmp_sub.sensitivity_pub).abs() <= R.TOL["threshold_metric"])
+display(cmp_sub[cmp_sub.modelo == "dinov2_ft"].round(4))
+""")
+
+code(r"""
+cmp_err = pd.DataFrame(columns=["ok"])
+if RUN_EXPLAIN:
+    cases_e = pd.read_csv(STATS / "casos_erro_tipicos.csv")
+    ie = pd.Series(np.arange(len(te)), index=te.patientId).loc[cases_e.patientId].to_numpy()
+    xe = (img_te[ie].float() / 255).unsqueeze(1).to(DEV)
+    labels_all = pd.read_csv(DATA_DIR / "stage_2_train_labels.csv")
+    saved_e = np.load(STATS / "maps_erros.npz", allow_pickle=True)
+    new_e = {"images": img_te[ie].numpy(), "patientId": cases_e.patientId.to_numpy().astype(str),
+             "categoria": cases_e.categoria.to_numpy().astype(str), "celula": cases_e.celula.to_numpy().astype(str)}
+    for i, p in enumerate(cases_e.patientId):
+        b = labels_all[(labels_all.patientId == p) & (labels_all.Target == 1)]
+        new_e[f"boxes_{i}"] = b[["x", "y", "width", "height"]].to_numpy(float).reshape(-1, 4)
+    rows = []
+    for key, m in models42.items():
+        n = SHORT[key]
+        cam, logit = X.gradcam(m, xe)
+        new_e[f"{n}__gradcam"] = cam.cpu().numpy().astype(np.float32)
+        new_e[f"{n}__score"] = torch.sigmoid(logit).cpu().numpy()
+        new_e[f"{n}__thr"] = np.float32(thr[key][42])
+        a = new_e[f"{n}__gradcam"].reshape(len(ie), -1)
+        b = saved_e[f"{n}__gradcam"].reshape(len(ie), -1).astype(np.float32)
+        rel = np.abs(a - b).max(1) / np.maximum(np.maximum(a.max(1), b.max(1)), 1e-12)
+        rows.append({"mapa": f"{n}__gradcam", "dif_rel_max": float(rel.max()),
+                     "escore_max_abs_dif": float(np.abs(new_e[f"{n}__score"] - saved_e[f"{n}__score"]).max())})
+    cmp_err = pd.DataFrame(rows)
+    cmp_err["ok"] = (cmp_err.dif_rel_max <= 0.05) & (cmp_err.escore_max_abs_dif <= 0.02)
+    display(cmp_err.round(5))
+    REGEN_ST = OUT / "stats_regen"
+    REGEN_ST.mkdir(exist_ok=True)
+    np.savez_compressed(REGEN_ST / "maps_erros.npz", **new_e)
+
+spec = importlib.util.spec_from_file_location("plot_stats", REPO / "scripts/plot_stats.py")
+PS = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(PS)
+PS.fig_subgroups(STATS, FIG)
+print("fig_subgrupos.png (IC lidos de results/ap2_stats/subgrupos.csv)")
+show(FIG / "fig_subgrupos.png", 900)
+if RUN_EXPLAIN:
+    PS.fig_error_cases(REGEN_ST, FIG)
+    print("fig_erros_tipicos.png (REGENERADA dos pesos)")
+    show(FIG / "fig_erros_tipicos.png")
+""")
+
+md(r"""
 ## 8. Resumo da conferência
 
 Cada linha conta os itens dentro da tolerância (`rsna_baseline.reproduce.TOL`). Divergências aparecem listadas
@@ -537,11 +626,15 @@ checks = R.all_checks({
     "ablação: diferenças pareadas": cmp_pd_abl,
     "Grad-CAM: localização": cmp_loc,
     "figura de casos: mapas": cmp_maps,
+    "DeLong pareado (Seção 7)": cmp_delong,
+    "subgrupos: AUC e sensibilidade": cmp_sub,
+    "erros típicos: Grad-CAM": cmp_err,
 })
 checks.to_csv(OUT / "validacao.csv", index=False)
 display(checks)
 for name, df in (("principal", cmp_main), ("pareadas", cmp_pd), ("ablação", cmp_abl), ("ablação pareadas", cmp_pd_abl),
-                 ("localização", cmp_loc), ("mapas", cmp_maps)):
+                 ("localização", cmp_loc), ("mapas", cmp_maps), ("DeLong", cmp_delong), ("subgrupos", cmp_sub),
+                 ("erros típicos", cmp_err)):
     if len(df) and not df.ok.all():
         print("FORA DA TOLERÂNCIA:", name)
         display(df[~df.ok])

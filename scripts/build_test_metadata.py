@@ -9,12 +9,14 @@ Os tercis de área são calculados nos positivos do TESTE.
       --labels stage_2_train_labels.csv --out results/ap2_stats/test_metadata.csv
 """
 import argparse
+from pathlib import Path
 
 import pandas as pd
 
 from rsna_baseline.stats import age_band, box_features
 
-REF = "results/ap2_finetune/dinov2_vitb14_ft_cosine_llrd_main/predictions_test.csv"
+ROOT = Path(__file__).resolve().parents[1]
+REF = str(ROOT) + "/results/ap2_finetune/dinov2_vitb14_ft_cosine_llrd_main/predictions_test.csv"
 
 
 def main():

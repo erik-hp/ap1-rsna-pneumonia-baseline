@@ -7,18 +7,20 @@ qualquer mapa desses casos ser calculado.
   python scripts/select_error_cases.py --out results/ap2_stats/casos_erro_tipicos.csv
 """
 import argparse
+from pathlib import Path
 
 import pandas as pd
 
 from rsna_baseline.stats import select_typical_errors
 
-PRED = "results/ap2_finetune/dinov2_vitb14_ft_cosine_llrd_main/predictions_test.csv"
+ROOT = Path(__file__).resolve().parents[1]
+PRED = str(ROOT) + "/results/ap2_finetune/dinov2_vitb14_ft_cosine_llrd_main/predictions_test.csv"
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--meta", default="results/ap2_stats/test_metadata.csv")
-    ap.add_argument("--out", default="results/ap2_stats/casos_erro_tipicos.csv")
+    ap.add_argument("--meta", default=str(ROOT / "results") + "/ap2_stats/test_metadata.csv")
+    ap.add_argument("--out", default=str(ROOT / "results") + "/ap2_stats/casos_erro_tipicos.csv")
     a = ap.parse_args()
     meta = pd.read_csv(a.meta, dtype={"group": str, "n_boxes_cat": str})
     p = pd.read_csv(PRED)
