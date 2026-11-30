@@ -116,3 +116,29 @@ def test_map_similarity():
     a = np.random.default_rng(0).random((32, 32))
     s = X.map_similarity(a, a)
     assert s["spearman"] == pytest.approx(1.0) and s["ssim"] == pytest.approx(1.0)
+
+
+def test_compact_state_dict_keeps_bn_stats_fp32():
+    from rsna_baseline.finetune import compact_state_dict
+
+    m = FineTuneClassifier("resnet50_in1k", pretrained=False)
+    m.backbone.model.bn1.running_var.fill_(1e6)  # estoura no fp16
+    sd = compact_state_dict(m)
+    assert sd["backbone.model.bn1.running_var"].dtype == torch.float32
+    assert torch.isfinite(sd["backbone.model.bn1.running_var"]).all()
+    assert sd["backbone.model.conv1.weight"].dtype == torch.float16
+
+
+def test_repair_bn_stats_only_touches_broken_channels():
+    m = torch.nn.Sequential(torch.nn.Conv2d(1, 4, 3), torch.nn.BatchNorm2d(4)).eval()
+    xs = [torch.rand(8, 1, 16, 16) for _ in range(4)]
+    with torch.no_grad():
+        f = torch.cat([m[0](x) for x in xs])
+    true_var = f.transpose(0, 1).reshape(4, -1).var(dim=1)
+    m[1].running_var.copy_(torch.tensor([float("inf"), 2.0, float("inf"), 3.0]))
+    assert X.nonfinite_bn(m) == ["1"]
+    fixed = X.repair_bn_stats(m, xs)
+    assert fixed == {"1": 2}
+    torch.testing.assert_close(m[1].running_var[[0, 2]], true_var[[0, 2]], rtol=1e-4, atol=1e-6)
+    assert m[1].running_var[1] == 2.0 and m[1].running_var[3] == 3.0
+    assert X.nonfinite_bn(m) == []

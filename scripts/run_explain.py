@@ -81,6 +81,7 @@ def main():
     ap.add_argument("--max-pos", type=int, default=None, help="só para teste de fumaça")
     ap.add_argument("--no-pretrained", action="store_true", help="só para teste de fumaça")
     ap.add_argument("--n-jobs", type=int, default=4)
+    ap.add_argument("--n-bn", type=int, default=2048, help="imagens de treino para reestimar BN não finita (X13)")
     args = ap.parse_args()
 
     t0 = time.time()
@@ -116,7 +117,20 @@ def main():
     prior = np.mean([X.box_mask(boxes[p]) for p in tr_pos], axis=0)
 
     # ---------------------------------------------------------- modelos (X1)
-    models, ref_pred, thr = {}, {}, {}
+    models, ref_pred, thr, repairs = {}, {}, {}, {}
+
+    def train_batches():
+        """X13: 2.048 imagens de treino sorteadas (semente fixa), aumento `main`."""
+        from rsna_baseline.finetune import gpu_augment
+        tr = split[split.split == "train"].patientId.to_numpy()
+        pick = np.sort(np.random.default_rng(args.seed).choice(len(tr), size=min(args.n_bn, len(tr)), replace=False))
+        arr, fl = build_image_cache([tr[i] for i in pick], Path(args.data_dir) / "stage_2_train_images",
+                                    Path(args.cache).with_name("bn_train_224_uint8.npy"), X.IMG, n_jobs=args.n_jobs)
+        assert len(fl) == 0, fl
+        arr = torch.from_numpy(np.array(arr))
+        gen = torch.Generator(device="cpu").manual_seed(args.seed)
+        for b in batches(len(arr), 64):
+            yield gpu_augment((arr[b].float() / 255.0).unsqueeze(1).to(dev), "main", gen)
     names = args.models.split(",")
     for key in names:
         if key == PROBE[0]:
@@ -125,6 +139,11 @@ def main():
         w = find_one(args.weights_root, f"{config}/weights_seed{args.seed}.pt")
         print(key, "<-", w, flush=True)
         models[key] = X.load_finetuned(arch, w, dev)
+        if X.nonfinite_bn(models[key]):
+            print(f"{key}: BN não finita em {X.nonfinite_bn(models[key])}; reestimando com imagens de treino", flush=True)
+            fixed = X.repair_bn_stats(models[key], train_batches())
+            print(f"{key}: canais reestimados {fixed}", flush=True)
+            repairs[key] = fixed
         ref_pred[key] = pd.read_csv(f"{rdir}/{config}/predictions_test.csv", dtype={"patientId": str})
         mt = pd.read_csv(f"{rdir}/{config}/metrics_by_seed.csv")
         thr[key] = float(mt.loc[mt.seed == args.seed, "threshold"].iloc[0])
@@ -174,9 +193,12 @@ def main():
     pd.DataFrame(fid).to_csv(out / "fidelity.csv", index=False)
 
     # ----------------------------------------------------- seleção (X11)
-    r = ref_pred[REFERENCE]
+    arch, config, rdir = FT_CONFIGS[REFERENCE]
+    mt = pd.read_csv(f"{rdir}/{config}/metrics_by_seed.csv")
+    ref_thr = float(mt.loc[mt.seed == args.seed, "threshold"].iloc[0])
+    r = pd.read_csv(f"{rdir}/{config}/predictions_test.csv", dtype={"patientId": str})
     r = r[r.seed == args.seed].set_index("patientId").loc[te.patientId, "y_score"].to_numpy()
-    cases = X.select_cases(r, y, thr[REFERENCE], args.k_cases)
+    cases = X.select_cases(r, y, ref_thr, args.k_cases)
     cdf = pd.DataFrame([{"idx": i, "category": c, "patientId": te.patientId[i], "y_true": int(y[i]),
                          "ref_score": float(r[i])} for i, c in cases])
     cdf.to_csv(out / "selected_cases.csv", index=False)
@@ -251,32 +273,9 @@ def main():
     np.savez_compressed(out / "maps_cases.npz", **cases_npz)
     np.savez_compressed(out / "maps_positives.npz", **pos_npz)
 
-    # resumo com IC por paciente NIH + acaso
-    summ = []
-    for (key, mt), g in loc.groupby(["model", "method"]):
-        for metric in ("hit", "energy_in", "iou50"):
-            mean, lo, hi = X.cluster_bootstrap_mean(g[metric], g["group"])
-            summ.append({"model": key, "method": mt, "metric": metric, "mean": mean, "ci95_low": lo,
-                         "ci95_high": hi, "n_images": int(g[metric].notna().sum())})
-    a = loc.drop_duplicates("patientId")
-    mean, lo, hi = X.cluster_bootstrap_mean(a["area_frac"], a["group"])
-    summ.append({"model": "acaso_uniforme", "method": "area", "metric": "hit=energy_in", "mean": mean,
-                 "ci95_low": lo, "ci95_high": hi, "n_images": len(a)})
-    pd.DataFrame(summ).to_csv(out / "localization_summary.csv", index=False)
-
-    # diferenças pareadas (mesmas imagens): cada modelo-método vs prior e entre modelos
-    piv = loc.pivot_table(index=["patientId", "group"], columns=["model", "method"], values="hit").reset_index()
-    cols = [c for c in piv.columns if c[0] not in ("patientId", "group")]
-    pair = []
-    for i, ca in enumerate(cols):
-        for cb in cols[i + 1:]:
-            if ca[1] != cb[1] and "prior" not in (ca[1], cb[1]):
-                continue
-            d = piv[ca] - piv[cb]
-            mean, lo, hi = X.cluster_bootstrap_mean(d, piv["group"])
-            pair.append({"a": "/".join(ca), "b": "/".join(cb), "metric": "hit", "diff": mean,
-                         "ci95_low": lo, "ci95_high": hi})
-    pd.DataFrame(pair).to_csv(out / "localization_paired.csv", index=False)
+    summ, pair = X.summarize_localization(loc)
+    summ.to_csv(out / "localization_summary.csv", index=False)
+    pair.to_csv(out / "localization_paired.csv", index=False)
 
     # ----------------------------------------------- randomização (X10)
     rng = np.random.default_rng(args.seed)
@@ -320,24 +319,16 @@ def main():
         if dev == "cuda":
             torch.cuda.empty_cache()
     rnd = pd.DataFrame(rand_rows)
-    # mapa randomizado constante (ex.: Grad-CAM todo zero após a ReLU): Spearman
-    # indefinido; conta como 0 (nenhuma estrutura em comum) e a fração é relatada
-    rnd["degenerate"] = rnd["spearman"].isna()
-    rnd["spearman0"] = rnd["spearman"].fillna(0.0)
     rnd.to_csv(out / "randomization.csv", index=False)
-    rs = rnd.groupby(["model", "method", "level"], dropna=False).agg(
-        depth=("depth", "first"), step=("step", "first"), spearman=("spearman", "mean"),
-        spearman_sd=("spearman", "std"), spearman0=("spearman0", "mean"),
-        frac_degenerate=("degenerate", "mean"), ssim=("ssim", "mean"), ssim_sd=("ssim", "std"),
-        n=("image", "nunique")).reset_index()
+    rs = X.summarize_randomization(rnd)
     rs.to_csv(out / "randomization_summary.csv", index=False)
     np.savez_compressed(out / "maps_randomization.npz", **rand_npz)
 
     (out / "run_info.json").write_text(json.dumps({
         "seconds": time.time() - t0, "device": torch.cuda.get_device_name(0) if dev == "cuda" else "cpu",
         "torch": torch.__version__, "n_test": len(te), "n_pos": int(len(pos)), "n_rand": int(len(sub)),
-        "ig_steps": args.ig_steps, "thresholds": thr}, indent=2))
-    print(pd.DataFrame(summ).to_string(index=False))
+        "ig_steps": args.ig_steps, "thresholds": thr, "bn_repairs": repairs}, indent=2))
+    print(summ.to_string(index=False))
     print(rs.to_string(index=False))
 
 

@@ -51,12 +51,18 @@ Decisões fixadas ANTES de olhar qualquer mapa (X1 a X12, citar no artigo):
   do limiar. Os mesmos casos são mostrados para todos os modelos.
 - X12 Atalhos (DeGrave et al., 2021; Zech et al., 2018): fração da energia do
   Grad-CAM na faixa de borda (10% de cada lado, 36% da área), em todo o teste.
+- X13 Os pesos do XRV foram salvos em fp16 e a running_var de `norm0` (entrada
+  em [-1024, 1024]) estourou para inf em 59 de 64 canais. Esses canais (e só
+  eles) são reestimados com 2.048 imagens de TREINO sob o aumento `main`
+  (`repair_bn_stats`); a fidelidade às predições publicadas é medida e
+  relatada. O script de ajuste fino agora salva as estatísticas de BN em fp32.
 """
 from __future__ import annotations
 
 import copy
 
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -74,6 +80,53 @@ def load_finetuned(name: str, weights_path, device="cpu") -> FineTuneClassifier:
     sd = {k: v.float() if v.is_floating_point() else v for k, v in sd.items()}
     model.load_state_dict(sd)
     return model.to(device).eval()
+
+
+def nonfinite_bn(model: nn.Module) -> list[str]:
+    return [n for n, m in model.named_modules() if isinstance(m, nn.modules.batchnorm._NormBase)
+            and m.running_var is not None
+            and not (torch.isfinite(m.running_var).all() and torch.isfinite(m.running_mean).all())]
+
+
+@torch.no_grad()
+def repair_bn_stats(model: nn.Module, batches) -> dict:
+    """Reestima SÓ os canais não finitos das running stats de BN (X13).
+
+    `batches`: iterável de tensores B x 1 x H x W em [0, 1] do TREINO (nunca do
+    teste), com o mesmo aumento do treino. Média e variância não viesada da
+    entrada de cada BN quebrada, acumuladas sobre todos os lotes; os demais
+    canais e camadas ficam intactos. Devolve {camada: canais trocados}.
+    """
+    broken = {n: m for n, m in model.named_modules() if n in set(nonfinite_bn(model))}
+    if not broken:
+        return {}
+    acc = {n: [0.0, 0.0, 0] for n in broken}
+    hooks = []
+    for n, m in broken.items():
+        def hook(mod, inp, out, n=n):
+            x = inp[0].double().transpose(0, 1).reshape(inp[0].shape[1], -1)
+            a = acc[n]
+            a[0] = a[0] + x.sum(1)
+            a[1] = a[1] + (x * x).sum(1)
+            a[2] += x.shape[1]
+        hooks.append(m.register_forward_hook(hook))
+    model.eval()
+    try:
+        for x in batches:
+            model(x)
+    finally:
+        for h in hooks:
+            h.remove()
+    fixed = {}
+    for n, m in broken.items():
+        s1, s2, cnt = acc[n]
+        mean = s1 / cnt
+        var = (s2 - cnt * mean ** 2) / (cnt - 1)
+        bad = ~(torch.isfinite(m.running_var) & torch.isfinite(m.running_mean))
+        m.running_mean[bad] = mean.to(m.running_mean)[bad]
+        m.running_var[bad] = var.to(m.running_var)[bad]
+        fixed[n] = int(bad.sum())
+    return fixed
 
 
 def fold_standardization(head_w: np.ndarray, head_b: float, mu: np.ndarray, sd: np.ndarray):
@@ -341,3 +394,44 @@ def cluster_bootstrap_mean(values, groups, n_boot: int = 2000, seed: int = 42):
     draws = rng.integers(0, len(uniq), size=(n_boot, len(uniq)))
     boots = sums[draws].sum(1) / cnts[draws].sum(1)
     return float(values.mean()), float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5))
+
+
+# ------------------------------------------------------------------ resumos
+def summarize_localization(loc: pd.DataFrame):
+    """Médias com IC 95% por paciente NIH e diferenças pareadas de acerto."""
+    summ = []
+    for (key, mt), g in loc.groupby(["model", "method"]):
+        for metric in ("hit", "energy_in", "iou50"):
+            mean, lo, hi = cluster_bootstrap_mean(g[metric], g["group"])
+            summ.append({"model": key, "method": mt, "metric": metric, "mean": mean, "ci95_low": lo,
+                         "ci95_high": hi, "n_images": int(g[metric].notna().sum())})
+    a = loc.drop_duplicates("patientId")
+    mean, lo, hi = cluster_bootstrap_mean(a["area_frac"], a["group"])
+    summ.append({"model": "acaso_uniforme", "method": "area", "metric": "hit=energy_in", "mean": mean,
+                 "ci95_low": lo, "ci95_high": hi, "n_images": len(a)})
+    piv = loc.pivot_table(index=["patientId", "group"], columns=["model", "method"], values="hit").reset_index()
+    cols = [c for c in piv.columns if c[0] not in ("patientId", "group")]
+    pair = []
+    for i, ca in enumerate(cols):
+        for cb in cols[i + 1:]:
+            if ca[1] != cb[1] and "prior" not in (ca[1], cb[1]):
+                continue
+            mean, lo, hi = cluster_bootstrap_mean(piv[ca] - piv[cb], piv["group"])
+            pair.append({"a": "/".join(ca), "b": "/".join(cb), "metric": "hit", "diff": mean,
+                         "ci95_low": lo, "ci95_high": hi})
+    return pd.DataFrame(summ), pd.DataFrame(pair)
+
+
+def summarize_randomization(rnd: pd.DataFrame) -> pd.DataFrame:
+    """Mapa randomizado constante (ex.: Grad-CAM todo zero após a ReLU): Spearman
+    indefinido; conta como 0 em `spearman0` e a fração é relatada."""
+    rnd = rnd.copy()
+    rnd["degenerate"] = rnd["spearman"].isna()
+    rnd["spearman0"] = rnd["spearman"].fillna(0.0)
+    if "step" not in rnd:
+        rnd["step"] = np.nan
+    return rnd.groupby(["model", "method", "level"], dropna=False).agg(
+        depth=("depth", "first"), step=("step", "first"), spearman=("spearman", "mean"),
+        spearman_sd=("spearman", "std"), spearman0=("spearman0", "mean"),
+        frac_degenerate=("degenerate", "mean"), ssim=("ssim", "mean"), ssim_sd=("ssim", "std"),
+        n=("image", "nunique")).reset_index()
