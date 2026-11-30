@@ -1,0 +1,53 @@
+[
+  {
+    "seed": 42,
+    "source": "/kaggle/input/ap2-ft-xrv-chex-lr2/results_ft_xrv_lr2/xrv_densenet121_chex_ft_cosine_llrd_main/weights_seed42.pt",
+    "broken_layers": [
+      "backbone.features.norm0"
+    ],
+    "channels_reestimated": {
+      "backbone.features.norm0": 59
+    },
+    "max_abs_diff": 0.006035927733306912,
+    "mean_abs_diff": 0.00048752955584597764,
+    "spearman": 0.9999976226104785,
+    "class_agreement": 0.9992904026964697,
+    "passes": true,
+    "sha256": "125f55c04cc3e047d2c7b83ca8c3c19d564379663124f69b25a63b518a34b5c9",
+    "reload_max_abs_diff_first256": 0.0
+  },
+  {
+    "seed": 43,
+    "source": "/kaggle/input/ap2-ft-xrv-chex-lr2/results_ft_xrv_lr2/xrv_densenet121_chex_ft_cosine_llrd_main/weights_seed43.pt",
+    "broken_layers": [
+      "backbone.features.norm0"
+    ],
+    "channels_reestimated": {
+      "backbone.features.norm0": 59
+    },
+    "max_abs_diff": 0.015899868999862676,
+    "mean_abs_diff": 0.0016150087287631282,
+    "spearman": 0.999977989810659,
+    "class_agreement": 0.9984034060670569,
+    "passes": true,
+    "sha256": "3214ce42772a0cd35835e0930018ed9fb6f37a00db3a373ee1d63c330b7cebad",
+    "reload_max_abs_diff_first256": 0.0
+  },
+  {
+    "seed": 44,
+    "source": "/kaggle/input/ap2-ft-xrv-chex-lr2/results_ft_xrv_lr2/xrv_densenet121_chex_ft_cosine_llrd_main/weights_seed44.pt",
+    "broken_layers": [
+      "backbone.features.norm0"
+    ],
+    "channels_reestimated": {
+      "backbone.features.norm0": 62
+    },
+    "max_abs_diff": 0.023379830491790765,
+    "mean_abs_diff": 0.0017903704685943288,
+    "spearman": 0.9999661963535668,
+    "class_agreement": 0.9978712080894092,
+    "passes": true,
+    "sha256": "a59ea0273e6492ab1f00cde6aff905ef43b1517cf629263a5bfa0c805cfddb1a",
+    "reload_max_abs_diff_first256": 0.0
+  }
+]

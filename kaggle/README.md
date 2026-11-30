@@ -11,6 +11,7 @@ Scripts enviados como kernels privados (GPU T4, Internet ligada, competição rs
 | `ap2-ig-convergence` | c54e90e | `ig_convergence.py`: 32 a 512 passos, base preta x borrada, 16 positivos |
 | `ap2-explain-igblur` | c54e90e | `run_explain.py --ig-only --ig-baseline blur` nos 4 modelos |
 | `ap2-explain-export` | — | só CPU; reexporta arquivos de `ap2-explain` em pedaços com SHA-256, porque o log da API devolve só os ~5 MB finais |
+| `ap2-xrv-weights-repaired` | 7386b74 | só CPU; `repair_xrv_weights.py`: repara a BN das 3 sementes do XRV, confere contra `predictions_test.csv` e salva os pesos corrigidos (ver `docs/ap2_pesos.md`) |
 
 Os kernels de explicabilidade anexam como dados (`kernelDataSources`) as saídas de `ap2-ft-resnet50`, `ap2-ft-dinov2`, `ap2-ft-xrv-chex-lr2` e `ap2-linear-probe-rsna`, e leem de lá os `weights_seed42.pt` e as features do probe. Nada é retreinado. As três execuções são juntadas por `scripts/merge_explain.py` em `results/ap2_explain/`.
 
