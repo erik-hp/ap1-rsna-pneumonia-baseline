@@ -81,6 +81,8 @@ def main():
     ap.add_argument("--max-pos", type=int, default=None, help="só para teste de fumaça")
     ap.add_argument("--no-pretrained", action="store_true", help="só para teste de fumaça")
     ap.add_argument("--n-jobs", type=int, default=4)
+    ap.add_argument("--ig-baseline", default="black", choices=["black", "blur"])
+    ap.add_argument("--ig-only", action="store_true", help="só IG (localização + randomização)")
     ap.add_argument("--n-bn", type=int, default=2048, help="imagens de treino para reestimar BN não finita (X13)")
     args = ap.parse_args()
 
@@ -115,6 +117,12 @@ def main():
     # prior (X8): média das máscaras GT dos positivos de TREINO
     tr_pos = split[(split.split == "train") & (split.Target == 1)].patientId
     prior = np.mean([X.box_mask(boxes[p]) for p in tr_pos], axis=0)
+
+    ig_name = "ig" if args.ig_baseline == "black" else "ig_blur"
+
+    def ig(model, x):
+        base = None if args.ig_baseline == "black" else X.blurred_baseline(x)
+        return X.integrated_gradients(model, x, steps=args.ig_steps, baseline=base)
 
     # ---------------------------------------------------------- modelos (X1)
     models, ref_pred, thr, repairs = {}, {}, {}, {}
@@ -213,10 +221,10 @@ def main():
     pos_npz = {"idx": pos, "patientId": te.patientId.to_numpy()[pos]}
     for key, m in models.items():
         vit = X.is_vit(m)
-        methods = ["gradcam"] + (["rollout"] if vit else [])
+        methods = [] if args.ig_only else ["gradcam"] + (["rollout"] if vit else [])
         native = {mt: [] for mt in methods}
         tm = time.time()
-        for b in batches(len(te), args.bs):
+        for b in (batches(len(te), args.bs) if methods else []):
             x = xb(b)
             maps = {"gradcam": X.gradcam(m, x)[0]}
             if vit:
@@ -246,19 +254,19 @@ def main():
         case_set = set(case_idx.tolist())
         for b in batches(len(need), 8):
             ii = need[b]
-            attr, delta = X.integrated_gradients(m, xb(ii), steps=args.ig_steps)
+            attr, delta = ig(m, xb(ii))
             ev = X.ig_eval_map(attr).cpu().numpy()
             raw = attr[:, 0].cpu().numpy()
             for j, i in enumerate(ii):
-                ig_rows.append({"model": key, "patientId": te.patientId[i], "completeness_rel_err": float(delta[j])})
+                ig_rows.append({"model": key, "method": ig_name, "patientId": te.patientId[i], "completeness_rel_err": float(delta[j])})
                 if y[i] == 1 and i in masks:
-                    loc_rows.append({"model": key, "method": "ig", "patientId": te.patientId[i], "group": grp[i],
+                    loc_rows.append({"model": key, "method": ig_name, "patientId": te.patientId[i], "group": grp[i],
                                      "score": float(scores[key][i]), "y_pred": int(scores[key][i] >= thr[key]),
                                      **X.localization_metrics(ev[j], masks[i])})
                 if i in case_set:
                     ig_case[i] = (raw[j], ev[j])
-        cases_npz[f"{key}__ig_raw"] = small(np.stack([ig_case[i][0] for i in case_idx]))
-        cases_npz[f"{key}__ig"] = small(np.stack([ig_case[i][1] for i in case_idx]))
+        cases_npz[f"{key}__{ig_name}_raw"] = small(np.stack([ig_case[i][0] for i in case_idx]))
+        cases_npz[f"{key}__{ig_name}"] = small(np.stack([ig_case[i][1] for i in case_idx]))
         print(f"{key}: IG em {len(need)} imagens, {time.time() - tm:.0f}s", flush=True)
         if dev == "cuda":
             torch.cuda.empty_cache()
@@ -282,18 +290,21 @@ def main():
     sub = np.sort(rng.choice(pos, size=min(args.n_rand, len(pos)), replace=False))
     perm = np.roll(np.arange(len(sub)), 1)  # referência: mapa de outra imagem
     xs = xb(sub)
+    xs_base = X.blurred_baseline(xs) if args.ig_baseline == "blur" else torch.zeros_like(xs)
     rand_rows, rand_npz = [], {"idx": sub, "image0": images[sub[0]].numpy()}
 
     def all_maps(model):
-        res = {"gradcam": X.upsample(X.gradcam(model, xs)[0]).cpu().numpy()}
-        if X.is_vit(model):
-            res["rollout"] = X.upsample(X.attention_rollout(model, xs)).cpu().numpy()
+        res = {}
+        if not args.ig_only:
+            res["gradcam"] = X.upsample(X.gradcam(model, xs)[0]).cpu().numpy()
+            if X.is_vit(model):
+                res["rollout"] = X.upsample(X.attention_rollout(model, xs)).cpu().numpy()
         att = []
         for b in batches(len(sub), 8):
-            att.append(X.integrated_gradients(model, xs[b], steps=args.ig_steps)[0])
+            att.append(ig(model, xs[b])[0])
         att = torch.cat(att)
-        res["ig"] = X.ig_eval_map(att).cpu().numpy()
-        res["ig_abs"] = att[:, 0].abs().cpu().numpy()
+        res[ig_name] = X.ig_eval_map(att).cpu().numpy()
+        res[f"{ig_name}_abs"] = att[:, 0].abs().cpu().numpy()
         return res
 
     for key, m in models.items():
@@ -301,7 +312,10 @@ def main():
         orig = all_maps(m)
         for mt, mp in orig.items():
             for j in range(len(sub)):
-                for lvl, other in (("ref_outra_imagem", mp[perm[j]]), ("ref_intensidade", xs[j, 0].cpu().numpy())):
+                refs = [("ref_outra_imagem", mp[perm[j]]), ("ref_intensidade", xs[j, 0].cpu().numpy())]
+                if mt.startswith("ig") and args.ig_baseline == "blur":
+                    refs.append(("ref_x_menos_base", (xs[j, 0] - xs_base[j, 0]).abs().cpu().numpy()))
+                for lvl, other in refs:
                     rand_rows.append({"model": key, "method": mt, "level": lvl, "depth": np.nan, "image": j,
                                       **X.map_similarity(mp[j], other)})
             rand_npz[f"{key}__{mt}__orig"] = small(mp[0])
@@ -327,7 +341,7 @@ def main():
     (out / "run_info.json").write_text(json.dumps({
         "seconds": time.time() - t0, "device": torch.cuda.get_device_name(0) if dev == "cuda" else "cpu",
         "torch": torch.__version__, "n_test": len(te), "n_pos": int(len(pos)), "n_rand": int(len(sub)),
-        "ig_steps": args.ig_steps, "thresholds": thr, "bn_repairs": repairs}, indent=2))
+        "ig_steps": args.ig_steps, "ig_baseline": args.ig_baseline, "thresholds": thr, "bn_repairs": repairs}, indent=2))
     print(summ.to_string(index=False))
     print(rs.to_string(index=False))
 

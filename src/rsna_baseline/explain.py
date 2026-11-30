@@ -206,6 +206,18 @@ def integrated_gradients(model, x: torch.Tensor, steps: int = 32, baseline: torc
     return torch.cat(attrs), np.asarray(deltas)
 
 
+def blurred_baseline(x: torch.Tensor, sigma: float = 16.0) -> torch.Tensor:
+    """Linha de base alternativa do IG (X14): a própria radiografia borrada
+    (gaussiana sigma = 16 px a 224 px), que remove a estrutura fina mas mantém a
+    intensidade média local; evita que `x - x0` reproduza a imagem."""
+    r = int(3 * sigma)
+    t = torch.arange(-r, r + 1, dtype=x.dtype, device=x.device)
+    k = torch.exp(-t ** 2 / (2 * sigma ** 2))
+    k = k / k.sum()
+    x = F.conv2d(F.pad(x, (r, r, 0, 0), mode="reflect"), k.view(1, 1, 1, -1))
+    return F.conv2d(F.pad(x, (0, 0, r, r), mode="reflect"), k.view(1, 1, -1, 1))
+
+
 def ig_eval_map(attr: torch.Tensor, sigma: float = 4.0) -> torch.Tensor:
     """Parte positiva suavizada (X4). attr: B x 1 x H x W -> B x H x W."""
     pos = attr.clamp(min=0)

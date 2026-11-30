@@ -19,7 +19,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).parent))
 from run_explain import FT_CONFIGS, PROBE, find_one  # noqa: E402
@@ -27,15 +26,6 @@ from run_explain import FT_CONFIGS, PROBE, find_one  # noqa: E402
 from rsna_baseline import explain as X  # noqa: E402
 from rsna_baseline.dl_data import build_image_cache  # noqa: E402
 from rsna_baseline.linear_probe import ProbeConfig, standardize, train_probe  # noqa: E402
-
-
-def blur(x, sigma=16.0):
-    r = int(3 * sigma)
-    t = torch.arange(-r, r + 1, dtype=x.dtype, device=x.device)
-    k = torch.exp(-t ** 2 / (2 * sigma ** 2))
-    k = (k / k.sum())
-    x = F.conv2d(F.pad(x, (r, r, 0, 0), mode="reflect"), k.view(1, 1, 1, -1))
-    return F.conv2d(F.pad(x, (0, 0, r, r), mode="reflect"), k.view(1, 1, -1, 1))
 
 
 def main():
@@ -88,7 +78,7 @@ def main():
         for p in m.parameters():
             p.requires_grad_(False)
         for base_name in ("preta", "borrada"):
-            base = torch.zeros_like(xs) if base_name == "preta" else blur(xs)
+            base = torch.zeros_like(xs) if base_name == "preta" else X.blurred_baseline(xs)
             maps = {}
             for st in steps:
                 t0 = time.time()
