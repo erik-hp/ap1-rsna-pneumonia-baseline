@@ -6,6 +6,10 @@ O objetivo do trabalho é construir, avaliar e documentar um piso de desempenho 
 
 **Repositório:** https://github.com/erik-hp/ap1-rsna-pneumonia-baseline
 
+> **AP2 (TP2):** pesos treinados em https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights
+> (`docs/ap2_pesos.md`). O notebook `notebooks/ap2_reproducao_pesos.ipynb` regenera as tabelas e figuras do
+> artigo a partir desses pesos, sem retreinar, e confere cada número com `results/` (`docs/ap2_reproducao.md`).
+
 ## Equipe e divisão de trabalho
 
 | Integrante | Frente principal |

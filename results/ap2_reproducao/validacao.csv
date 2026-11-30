@@ -1,0 +1,8 @@
+conferencia,itens,dentro_da_tolerancia,ok
+fidelidade dos escores (Spearman),9,9,True
+tabela principal (ajuste fino),18,18,True
+diferenças pareadas (principal),44,44,True
+ablação: métricas recalculadas,24,24,True
+ablação: diferenças pareadas,24,24,True
+Grad-CAM: localização,13,13,True
+figura de casos: mapas,7,7,True
