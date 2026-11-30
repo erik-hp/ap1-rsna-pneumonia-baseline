@@ -118,7 +118,7 @@ DINO FT $-$ RF (TP1) & +0,083 \ci{0,071}{0,095} & $<10^{-11}$ & $<10^{-7}$ \\
 
 \begin{table}[t]
 \centering
-\caption{Ablações sobre o DINOv2 com ajuste fino (3 sementes). $\Delta$: diferença pareada de AUC-ROC contra a configuração principal (cosseno+LLRD, aumento principal), IC por bootstrap de pacientes. Valores em vermelho são provisórios: as variantes estão sendo retreinadas com a taxa revisada.}
+\caption{Ablações sobre o DINOv2 com ajuste fino (3 sementes). $\Delta$: diferença pareada de AUC-ROC contra a configuração principal (cosseno+LLRD, aumento principal), IC por bootstrap de pacientes. A taxa das variantes sem LLRD foi escolhida na validação em \{1e-5, 3e-5, 1e-4\}. Uma reexecução idêntica varia 0,005 de AUC (não determinismo da GPU).}
 \label{tab:abl}
 \footnotesize
 \setlength{\tabcolsep}{2pt}
@@ -127,18 +127,18 @@ DINO FT $-$ RF (TP1) & +0,083 \ci{0,071}{0,095} & $<10^{-11}$ & $<10^{-7}$ \\
 Variante (LR) & AUC-ROC [IC 95\%] & $\Delta$ [IC 95\%] \\
 \midrule
 \multicolumn{3}{l}{\emph{Estratégia} (aumento principal)} \\
-constante (\pend{1e-5}) & \pend{0,841 \ci{0,826}{0,855}} & \pend{$-$0,051 \ci{$-$0,059}{$-$0,042}} \\
-cosseno (\pend{1e-5}) & \pend{0,889} & \pend{$-$0,003 \ci{$-$0,005}{$-$0,001}} \\
+constante (1e-5) & 0,884 \ci{0,870}{0,895} & $-$0,008 \ci{$-$0,011}{$-$0,005} \\
+cosseno (1e-5) & 0,889 \ci{0,875}{0,900} & $-$0,003 \ci{$-$0,005}{$-$0,001} \\
 cosseno+LLRD (1e-4) & 0,892 \ci{0,879}{0,903} & --- \\
 \midrule
 \multicolumn{3}{l}{\emph{Aumento} (cosseno+LLRD, 1e-4)} \\
-nenhum & \pend{0,885 \ci{0,872}{0,897}} & \pend{$-$0,007 \ci{$-$0,010}{$-$0,003}} \\
-alternativo & \pend{0,890 \ci{0,876}{0,901}} & \pend{$-$0,002 \ci{$-$0,005}{0,000}} \\
+nenhum & 0,881 \ci{0,867}{0,892} & $-$0,011 \ci{$-$0,015}{$-$0,008} \\
+alternativo & 0,891 \ci{0,877}{0,902} & $-$0,001 \ci{$-$0,004}{0,001} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{P4: ablações.} O agendador é o fator que pesa (Tabela~\ref{tab:abl}): com taxa constante, a AUC-ROC cai cerca de 0,05 e o desvio entre sementes sobe de 0,001 para 0,017: sem \emph{warmup}, o ViT degrada as representações pré-treinadas nas primeiras épocas. O ganho do LLRD é pequeno quando a variante sem LLRD recebe uma taxa adequada (\pend{+0,003}); na prática, o LLRD torna o treino menos sensível à escolha da taxa na base da rede. Sem aumento, a perda de treino cai a 0,18 e a AUC-PR de validação atinge o pico nas épocas 2--4; o efeito no teste é pequeno (\pend{+0,007}) porque a escolha do \emph{checkpoint} pela validação já atua como parada antecipada. As duas políticas de aumento empatam, e a principal se justifica por ser menos destrutiva, não pelo desempenho.
+\textbf{P4: ablações.} Com a taxa escolhida na validação para cada variante, as estratégias ficam próximas (Tabela~\ref{tab:abl}): o agendador acrescenta +0,005 \ci{0,003}{0,008} e o LLRD +0,003 \ci{0,001}{0,005}, efeitos do tamanho da variação entre reexecuções idênticas (0,005); só o efeito combinado (LLRD contra taxa constante, +0,008 \ci{0,005}{0,011}) é robusto. O fator dominante é a taxa: a taxa constante a 3e-5 cai para 0,841 ($-$0,042 contra 1e-5), e a taxa de 1e-5 ainda está na borda da grade. O aumento de dados tem efeito claro, +0,011 \ci{0,008}{0,015} de AUC-ROC e +0,023 de AUC-PR: sem ele, a perda de treino cai a 0,18 e a validação atinge o pico nas épocas 2--4. As duas políticas empatam (+0,001 \ci{$-$0,001}{0,004}), e a principal se justifica por ser menos destrutiva.
 
 \begin{table}[t]
 \centering
@@ -178,7 +178,7 @@ PA & 278/2765 & 0,894 & 0,65 & 0,91 & +0,024 \ci{0,011}{0,037} \\
 
 \section{Conclusão}
 
-Com uma partição agrupada pelo paciente real, que corrige um vazamento que afetaria 70\% do teste, modelos pré-treinados superam o baseline clássico por até 0,083 de AUC-ROC, e o ajuste fino é necessário nas duas famílias. O DINOv2 é o melhor modelo, mas sua vantagem sobre a ResNet50 é pequena e concentrada em lesões pequenas; o pré-treino médico não supera o geral com o orçamento usado. Entre as estratégias de ajuste fino, o agendador com \emph{warmup} é o fator decisivo. Os modelos usam a incidência AP/PA como prior, e os mapas confiáveis (Grad-CAM) não localizam melhor que a distribuição a priori das lesões. Próximos passos: maior resolução, limiar por incidência pré-registrado e avaliação da detecção.
+Com uma partição agrupada pelo paciente real, que corrige um vazamento que afetaria 70\% do teste, modelos pré-treinados superam o baseline clássico por até 0,083 de AUC-ROC, e o ajuste fino é necessário nas duas famílias. O DINOv2 é o melhor modelo, mas sua vantagem sobre a ResNet50 é pequena e concentrada em lesões pequenas; o pré-treino médico não supera o geral com o orçamento usado. No ajuste fino, a escolha da taxa pesa mais que a estratégia, e o aumento de dados acrescenta 0,011. Os modelos usam a incidência AP/PA como prior, e os mapas confiáveis (Grad-CAM) não localizam melhor que a distribuição a priori das lesões. Próximos passos: maior resolução, limiar por incidência pré-registrado e avaliação da detecção.
 
 \bibliographystyle{IEEEtran}
 \begin{thebibliography}{99}
