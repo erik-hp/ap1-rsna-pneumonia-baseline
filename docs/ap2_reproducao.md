@@ -48,4 +48,34 @@ notebook e em `validacao.csv`.
 
 ## Resultado da execução de referência
 
-Preenchido após a execução no Kaggle (ver abaixo).
+Kernel privado `erikholanda/ap2-reproduce` (T4, commit 3276bb3, 12,9 min de
+notebook, 30/11/2026). O notebook executado, com todas as saídas, está em
+`notebooks/ap2_reproducao_pesos_executado.ipynb`; as tabelas e a conferência,
+em `results/ap2_reproducao/`.
+
+| Conferência | Itens | Dentro da tolerância |
+| --- | --- | --- |
+| SHA-256 dos 9 pesos | 9 | 9 |
+| Fidelidade dos escores (Spearman ≥ 0,99997 em todas as sementes) | 9 | 9 |
+| Tabela principal, ajuste fino (média e IC das 6 métricas) | 18 | 18 |
+| Diferenças pareadas da tabela principal | 44 | 44 |
+| Ablação: métricas recalculadas das predições salvas | 24 | 24 |
+| Ablação: diferenças pareadas (principal regenerada) | 24 | 24 |
+| Grad-CAM: acerto, energia e IoU nos 1.324 positivos, e referências | 13 | 13 |
+| Figura de casos: mapas regenerados x salvos | 7 | 7 |
+
+O que isso mostra e o que não mostra:
+
+- AUC-ROC e AUC-PR regeneradas batem com as publicadas na 4ª casa (diferença
+  máxima 0,0004, no IC da AUC-PR do XRV). As tabelas de `docs/ap2_finetune.md`
+  saem idênticas com 3 casas.
+- As métricas de limiar variam até 0,0026 (sensibilidade do ResNet50), porque o
+  limiar de Youden recalculado com os pesos fp16 muda na 3ª casa (ex.: XRV
+  seed 43, 0,524 contra 0,509). A concordância da classe prevista fica entre
+  99,0% e 100%.
+- O Grad-CAM e os mapas da figura de casos são reproduzidos praticamente
+  exatos (diferença máxima de 3e-7 na localização; Spearman dos mapas 1,000).
+- As ablações e as linhas de RF e sondas não são regeneradas dos pesos, só
+  recalculadas das predições salvas. Isso confere a aritmética das tabelas, não
+  o treino. O mesmo vale para IG e rollout em todos os positivos e para a
+  cascata de randomização.

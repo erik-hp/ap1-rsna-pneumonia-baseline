@@ -21,3 +21,9 @@ Ablações do DINOv2 (`ap2-abl-dinov2.py`): uma sessão sequencial (8,2 h). O lo
 blocos base64 das primeiras configurações se perderam. As saídas foram exportadas por um kernel CPU
 (`ap2-abl-dinov2-export`) que anexa o kernel como dados e imprime um tar.xz por arquivo grande. A checagem da LR
 1e-5 usa o mesmo script com `RUNS = [("cosine"|"constant", "main", "1e-5")]` e `--seeds 42` (ou `43,44`).
+
+## Reprodução a partir dos pesos (AP2, Seção 7)
+
+`ap2-reproduce.py` (commit 3276bb3): executa `notebooks/ap2_reproducao_pesos.ipynb` com `nbconvert`, anexando a
+competição e o dataset público `erikholanda/ap2-rsna-pneumonia-weights`; imprime a conferência e o notebook
+executado (tar.xz em base64) no log. 13 min numa T4. Ver `docs/ap2_reproducao.md`.
