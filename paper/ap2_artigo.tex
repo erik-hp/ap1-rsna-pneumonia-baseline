@@ -1,0 +1,211 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{icomma}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+% Marcador de valor provisório (ablação em retreino). Remover antes da entrega:
+% trocar \pend{x} por x e apagar a nota da Tabela III.
+\newcommand{\pend}[1]{\textcolor{red}{#1}}
+\newcommand{\ci}[2]{[#1; #2]}
+
+\begin{document}
+
+\title{Transferência de aprendizado, aumento de dados e explicabilidade na classificação de pneumonia em radiografias de tórax}
+
+\author{\IEEEauthorblockN{Erik Holanda Pires, Ruan Pablo Saraiva Ripardo e Natanael Douglas Alves Feijão}
+\IEEEauthorblockA{Equipe E1 --- Tópicos Especiais em Sistemas de Informação --- Trabalho Prático 2}}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho mede quanto modelos pré-treinados superam o baseline clássico (HOG+LBP com floresta aleatória) na classificação por imagem do RSNA Pneumonia Detection Challenge 2018. Foram comparados uma CNN supervisionada (ResNet50/ImageNet), um ViT auto-supervisionado (DINOv2 ViT-B/14) e uma DenseNet121 pré-treinada em radiografias (TorchXRayVision/CheXpert), como extratores congelados e com ajuste fino, em uma partição fixa agrupada pelo paciente real do NIH ChestX-ray14 (26.684 imagens, 11.452 pacientes). Com três sementes, bootstrap de pacientes e DeLong agrupado com Holm, o DINOv2 com ajuste fino atinge AUC-ROC de 0,892 [0,879; 0,903], contra 0,810 do baseline. O ajuste fino acrescenta cerca de 0,034 nas duas famílias; a vantagem do ViT sobre a CNN (+0,010) concentra-se nas opacidades pequenas; o pré-treino médico não supera o geral com o orçamento usado. A incidência AP/PA, sozinha, gera AUC de 0,716 e faz o limiar único operar como um prior. Entre os métodos de explicabilidade, apenas o Grad-CAM passa no teste de randomização, e ele não localiza melhor que um mapa a priori.
+\end{abstract}
+
+\section{Introdução}
+
+A detecção de opacidades compatíveis com pneumonia em radiografias de tórax foi objeto do desafio RSNA 2018 \cite{shih2019}, cujas imagens vêm do NIH ChestX-ray14 \cite{wang2017}. No TP1, o melhor pipeline clássico (HOG e LBP com floresta aleatória) estabeleceu o piso de desempenho; as críticas recebidas foram o redimensionamento que apaga detalhes finos e a falta de figuras com rótulo e predição lado a lado. Este trabalho adota a tarefa de \emph{classificação por imagem} (rótulo \texttt{Target}); a detecção de caixas não é avaliada. A escolha é declarada porque determina o caso de avaliação (Seção~\ref{sec:dados}).
+
+O desenho segue Menegola et al.~\cite{menegola2017}, que isolam fatores de transferência (origem do pré-treino, ajuste fino, profundidade) e medem o efeito de cada um, mas acrescenta dispersão entre sementes e testes pareados, que lá faltam. As perguntas de pesquisa são:
+\begin{enumerate}
+\item[P1] Modelos pré-treinados superam o baseline do TP1, e o ajuste fino é necessário além de um classificador linear sobre representações congeladas?
+\item[P2] Uma CNN supervisionada e um ViT auto-supervisionado transferem de modo diferente?
+\item[P3] Um pré-treino em radiografias de tórax supera o pré-treino em imagens naturais?
+\item[P4] Quanto do resultado se deve ao agendador de taxa, às taxas por camada e ao aumento de dados?
+\item[P5] Os mapas de explicabilidade são confiáveis, localizam a lesão e revelam atalhos?
+\end{enumerate}
+
+\textbf{Trabalhos relacionados.} Raghu et al.~\cite{raghu2019} questionaram o ganho do pré-treino em ImageNet para imagens médicas. O DINOv2~\cite{oquab2024}, auto-supervisionado, e sua versão para radiografias, o RAD-DINO~\cite{perezgarcia2025}, oferecem representações genéricas fortes, e o TorchXRayVision~\cite{cohen2022} publica CNNs treinadas em bases de tórax como o CheXpert~\cite{irvin2019}. Zech et al.~\cite{zech2018} e DeGrave et al.~\cite{degrave2021} mostraram que modelos de radiografia exploram atalhos institucionais e de aquisição, o que motiva a análise de atalhos deste trabalho.
+
+\section{Dados e métodos}\label{sec:dados}
+
+\textbf{Dados e caso de avaliação.} Foi usado o treino oficial completo do RSNA 2018 (26.684 imagens DICOM, uma por exame), sem exclusões. O teste oficial não tem rótulos públicos, e a submissão tardia no Kaggle pontua mAP de detecção, não classificação. Por isso, a avaliação usa uma partição por paciente do treino completo, fixa e publicada no repositório (SHA-256 \texttt{16f9bdd5\ldots}). No RSNA, o \texttt{patientId} identifica a imagem, não o paciente. Pelo mapeamento oficial RSNA--NIH, as imagens pertencem a 11.452 pacientes reais; agrupar por \texttt{patientId} deixaria 70\% das imagens de teste com o mesmo paciente no treino. A partição usa \texttt{StratifiedGroupKFold} agrupado pelo paciente NIH e estratificado pela classe detalhada: treino com 7.932 pacientes e 18.303 imagens, validação com 1.168 e 2.744, teste com 2.352 e 5.637 (prevalência 0,235). Hiperparâmetros, época e limiar são escolhidos só na validação.
+
+\textbf{Entrada.} Cada DICOM (1024~px) é normalizado pelos percentis 1 e 99, reduzido a 224$\times$224 por interpolação de área, replicado em três canais e padronizado com a média e o desvio do pré-treino. A resolução foi fixada por custo e é a mesma para todos os modelos; no DINOv2, o patch de 14~px a 224 corresponde a cerca de 64~px da imagem original, e as codificações de posição são interpoladas de 37$\times$37 para 16$\times$16. Seu custo é medido por tamanho de lesão (Seção~\ref{sec:estrat}).
+
+\textbf{Modelos.} ResNet50 supervisionada em ImageNet-1k~\cite{he2016} (\texttt{resnet50.tv\_in1k}); DINOv2 ViT-B/14~\cite{oquab2024,dosovitskiy2021} (\texttt{lvd142m}), que cobre as famílias ViT e DINO; e DenseNet121 do TorchXRayVision treinada só no CheXpert~\cite{cohen2022,irvin2019}, com entrada de um canal em $[-1024, 1024]$. Pesos que incluem o ChestX-ray14 (\texttt{-all}, \texttt{-nih}, \texttt{-rsna}, PadChest, MIMIC e RAD-DINO~\cite{perezgarcia2025}) foram descartados por risco de vazamento, e o código os recusa. No regime \emph{congelado}, treina-se apenas uma camada linear (AdamW, perda BCE com \texttt{pos\_weight}) sobre o vetor de \emph{pooling} global (ResNet50, 2.048-d) ou [CLS; média dos patches] (DINOv2, 1.536-d), com \emph{weight decay} escolhido na validação.
+
+\textbf{Ajuste fino.} Todos os modelos usam o mesmo orçamento: 8 épocas, lote 64, AdamW~\cite{loshchilov2019} com \emph{weight decay} 0,05, \emph{warmup} linear de uma época seguido de decaimento cosseno~\cite{loshchilov2017}, decaimento da taxa por camada (LLRD) 0,75, BCE com \texttt{pos\_weight}$=$neg/pos, precisão mista e GPU T4. A taxa da cabeça é escolhida em uma grade de dois valores pela AUC-PR de validação (semente 42) e reusada nas sementes 43 e 44; o \emph{checkpoint} é a época de maior AUC-PR de validação, e o limiar é o de Youden na validação. O aumento principal é geométrico e fotométrico leve (rotação $\pm$10°, escala 0,9--1,1, translação $\pm$6\%, gama, contraste e brilho $\pm$10\%): simula variações de posicionamento e exposição sem retirar a periferia do pulmão e sem espelhamento, que poria o coração à direita. Serve à regularização; o desbalanceamento é tratado na perda.
+
+\textbf{Ablações.} Sobre o melhor modelo (DINOv2), comparam-se: taxa constante, \emph{warmup}+cosseno e \emph{warmup}+cosseno+LLRD~\cite{howard2018}, todas com ajuste fino completo; e, com a estratégia fixa, sem aumento, aumento principal e aumento alternativo (recorte redimensionado de 70--100\% da área, rotação $\pm$15°, desfoque e ruído gaussiano, que simulam equipamentos portáteis).
+
+\textbf{Baselines do TP1.} \texttt{DummyClassifier} (prior) e HOG+LBP com floresta aleatória, retreinados no treino completo com o pré-processamento e a grade do TP1, busca por validação cruzada agrupada por paciente dentro do treino, e avaliados no mesmo teste.
+
+\textbf{Estatística.} Cada configuração treinada roda com três sementes (média $\pm$ desvio). O IC de 95\% vem de 2.000 reamostragens por paciente NIH (\emph{cluster bootstrap}), com os mesmos índices para todos os modelos, o que torna as diferenças pareadas. As comparações centrais usam o teste de DeLong~\cite{delong1988} na forma agrupada de Obuchowski~\cite{obuchowski1997}, sobre o escore médio das sementes, com correção de Holm~\cite{holm1979} nos 15 pares; o teste é repetido com cada semente isolada.
+
+\textbf{Explicabilidade.} Grad-CAM~\cite{selvaraju2017} (último estágio convolucional ou último bloco do ViT), Integrated Gradients~\cite{sundararajan2017} (32 passos, linha de base igual à radiografia borrada) e \emph{attention rollout}~\cite{abnar2020}, aplicados à ResNet50, ao XRV e ao DINOv2 com ajuste fino e ao DINOv2 congelado (semente 42). Os casos das figuras foram definidos por regra registrada no repositório antes de gerar qualquer mapa: os de maior confiança do DINOv2 em cada categoria (VP, FP, FN, VN) e o mais próximo do limiar. A confiabilidade foi testada pela randomização em cascata dos pesos~\cite{adebayo2018} em 64 positivos sorteados, e a localização pelo \emph{pointing game}~\cite{zhang2018} e pela energia dentro das caixas nos 1.324 positivos do teste, comparadas a um mapa a priori (média das máscaras do treino).
+
+\textbf{Reprodutibilidade.} Código, partição, predições, versões e sementes: \url{https://github.com/erik-hp/ap1-rsna-pneumonia-baseline}. Os pesos estão em \url{https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights}, e o notebook \texttt{notebooks/ap2\_reproducao\_pesos.ipynb} regenera as tabelas e figuras a partir deles, sem retreinar.
+
+\begin{table*}[t]
+\centering
+\caption{Resultados no teste (5.637 imagens, 2.352 pacientes NIH). Média $\pm$ desvio entre 3 sementes e IC de 95\% por bootstrap de pacientes. Acurácia balanceada (limiar de Youden da validação) e demais métricas no repositório. Tempo: treino das 3 sementes, incluindo a grade de taxa, em uma GPU T4.}
+\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lllccrr}
+\toprule
+Modelo (arquitetura) & Pré-treino & Regime & AUC-ROC & AUC-PR & Parâm. trein. & Tempo \\
+\midrule
+Dummy (TP1) & --- & --- & 0,500 & 0,235 \ci{0,213}{0,256} & 0 & --- \\
+HOG+LBP+RF (TP1) & --- & clássico & 0,810 $\pm$ 0,000 \ci{0,793}{0,826} & 0,547 $\pm$ 0,001 \ci{0,498}{0,593} & --- & --- \\
+\midrule
+ResNet50 (CNN) & ImageNet, sup. & congelado & 0,846 $\pm$ 0,004 \ci{0,831}{0,860} & 0,621 $\pm$ 0,007 \ci{0,580}{0,660} & 2.049 & $<$5 min \\
+DINOv2 ViT-B/14 (ViT) & LVD-142M, auto-sup. & congelado & 0,858 $\pm$ 0,001 \ci{0,843}{0,871} & 0,652 $\pm$ 0,003 \ci{0,610}{0,687} & 1.537 & $<$5 min \\
+\midrule
+ResNet50 (CNN) & ImageNet, sup. & ajuste fino & 0,879 $\pm$ 0,001 \ci{0,864}{0,891} & 0,711 $\pm$ 0,001 \ci{0,671}{0,744} & 23,5 M & 33 min \\
+XRV DenseNet121 (CNN) & CheXpert, sup. & ajuste fino & 0,872 $\pm$ 0,001 \ci{0,857}{0,885} & 0,684 $\pm$ 0,004 \ci{0,643}{0,719} & 6,9 M & 35 min \\
+\textbf{DINOv2 ViT-B/14} (ViT) & LVD-142M, auto-sup. & ajuste fino & \textbf{0,892 $\pm$ 0,001} \ci{0,879}{0,903} & \textbf{0,729 $\pm$ 0,002} \ci{0,692}{0,759} & 85,7 M & 93 min \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table}[t]
+\centering
+\caption{Comparações pareadas de AUC-ROC (escore médio das 3 sementes; DINO = DINOv2, FT = ajuste fino, cong. = congelado). DeLong agrupado por paciente; $p$ com correção de Holm nos 15 pares e, na última coluna, o maior $p$ obtido com cada semente isolada.}
+\label{tab:delong}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lccc}
+\toprule
+Comparação ($a-b$) & $\Delta$AUC [IC 95\%] & $p_\text{Holm}$ & pior sem. \\
+\midrule
+DINO FT $-$ DINO cong. & +0,035 \ci{0,027}{0,043} & $<10^{-14}$ & $<10^{-11}$ \\
+ResNet FT $-$ ResNet cong. & +0,036 \ci{0,028}{0,045} & $<10^{-15}$ & $<10^{-10}$ \\
+DINO cong. $-$ ResNet cong. & +0,011 \ci{0,004}{0,018} & 0,004 & 0,018 \\
+DINO FT $-$ ResNet FT & +0,010 \ci{0,005}{0,015} & $10^{-4}$ & $2\cdot10^{-4}$ \\
+DINO FT $-$ XRV FT & +0,019 \ci{0,012}{0,025} & $2\cdot10^{-7}$ & $6\cdot10^{-7}$ \\
+ResNet FT $-$ XRV FT & +0,009 \ci{0,003}{0,014} & 0,004 & 0,14 \\
+DINO FT $-$ RF (TP1) & +0,083 \ci{0,071}{0,095} & $<10^{-11}$ & $<10^{-7}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Resultados e discussão}
+
+\textbf{P1: pré-treino e ajuste fino.} Todos os modelos profundos superam o baseline do TP1 (Tabela~\ref{tab:main}); até a ResNet50 congelada ganha +0,037 de AUC-ROC (DeLong--Holm $p<10^{-11}$), e o DINOv2 com ajuste fino ganha +0,083 de AUC-ROC e +0,18 de AUC-PR. O ajuste fino acrescenta praticamente o mesmo nas duas famílias (+0,035 e +0,036; Tabela~\ref{tab:delong}), logo o classificador linear sobre representações congeladas não basta. O desvio entre sementes ($\le$0,004) é pequeno diante do IC ($\approx\pm$0,013): a incerteza dominante é a amostra de pacientes.
+
+\textbf{P2: CNN supervisionada contra ViT auto-supervisionado.} O DINOv2 supera a ResNet50 nos dois regimes, com efeito pequeno (+0,011 congelado, +0,010 com ajuste fino) e significativo em todas as sementes. A comparação não separa arquitetura de tipo de pré-treino, logo não sustenta conclusões sobre ``CNN contra ViT'' isoladamente.
+
+\textbf{P3: pré-treino geral contra médico.} O XRV-CheXpert fica abaixo do DINOv2 (+0,019 a favor deste, robusto) e da ResNet50 (+0,009), mas a segunda diferença só é significativa com o escore médio: com a pior semente isolada, $p_\text{Holm}=0{,}14$. O XRV também precisou de uma grade de taxa estendida, cuja escolha (3e-3) ficou na borda e ainda melhorava na validação. A conclusão defensável é que, com este orçamento, o pré-treino médico não supera o geral, e não que ele seja inferior.
+
+\begin{table}[t]
+\centering
+\caption{Ablações sobre o DINOv2 com ajuste fino (3 sementes). $\Delta$: diferença pareada de AUC-ROC contra a configuração principal (cosseno+LLRD, aumento principal), IC por bootstrap de pacientes. Valores em vermelho são provisórios: as variantes estão sendo retreinadas com a taxa revisada.}
+\label{tab:abl}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lcc}
+\toprule
+Variante (LR) & AUC-ROC [IC 95\%] & $\Delta$ [IC 95\%] \\
+\midrule
+\multicolumn{3}{l}{\emph{Estratégia} (aumento principal)} \\
+constante (\pend{1e-5}) & \pend{0,841 \ci{0,826}{0,855}} & \pend{$-$0,051 \ci{$-$0,059}{$-$0,042}} \\
+cosseno (\pend{1e-5}) & \pend{0,889} & \pend{$-$0,003 \ci{$-$0,005}{$-$0,001}} \\
+cosseno+LLRD (1e-4) & 0,892 \ci{0,879}{0,903} & --- \\
+\midrule
+\multicolumn{3}{l}{\emph{Aumento} (cosseno+LLRD, 1e-4)} \\
+nenhum & \pend{0,885 \ci{0,872}{0,897}} & \pend{$-$0,007 \ci{$-$0,010}{$-$0,003}} \\
+alternativo & \pend{0,890 \ci{0,876}{0,901}} & \pend{$-$0,002 \ci{$-$0,005}{0,000}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{P4: ablações.} O agendador é o fator que pesa (Tabela~\ref{tab:abl}): com taxa constante, a AUC-ROC cai cerca de 0,05 e o desvio entre sementes sobe de 0,001 para 0,017: sem \emph{warmup}, o ViT degrada as representações pré-treinadas nas primeiras épocas. O ganho do LLRD é pequeno quando a variante sem LLRD recebe uma taxa adequada (\pend{+0,003}); na prática, o LLRD torna o treino menos sensível à escolha da taxa na base da rede. Sem aumento, a perda de treino cai a 0,18 e a AUC-PR de validação atinge o pico nas épocas 2--4; o efeito no teste é pequeno (\pend{+0,007}) porque a escolha do \emph{checkpoint} pela validação já atua como parada antecipada. As duas políticas de aumento empatam, e a principal se justifica por ser menos destrutiva, não pelo desempenho.
+
+\begin{table}[t]
+\centering
+\caption{Análise estratificada (escore médio das 3 sementes, limiar de Youden). Tercis da área das caixas nos positivos: T1 $<$5,7\%, T3 $>$13\% da imagem; nesses estratos, positivos do tercil contra todos os negativos. Última coluna: diferença pareada DINOv2 FT $-$ ResNet50 FT.}
+\label{tab:estrat}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lrcccc}
+\toprule
+ & & \multicolumn{3}{c}{DINOv2 FT} & \\
+\cmidrule(lr){3-5}
+Estrato & pos/neg & AUC-ROC & Sens. & Esp. & $\Delta$ vs ResNet \\
+\midrule
+Todos & 1324/4313 & 0,894 & 0,83 & 0,78 & +0,010 \ci{0,005}{0,015} \\
+AP & 1046/1548 & 0,833 & 0,88 & 0,54 & +0,008 \ci{0,000}{0,016} \\
+PA & 278/2765 & 0,894 & 0,65 & 0,91 & +0,024 \ci{0,011}{0,037} \\
+Área T1 & 442/4313 & 0,824 & 0,70 & --- & +0,032 \ci{0,022}{0,043} \\
+Área T3 & 441/4313 & 0,950 & 0,95 & --- & $-$0,005 \ci{$-$0,010}{0,000} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Análise estratificada e atalho de incidência.}\label{sec:estrat} A vantagem do DINOv2 sobre a ResNet50 está nas opacidades pequenas (Tabela~\ref{tab:estrat}): +0,032 no menor tercil de área e nula no maior. Uma explicação plausível, não testada, é a resolução espacial da última camada (16$\times$16 tokens contra 7$\times$7). A sensibilidade cai de 0,95 nas lesões grandes para 0,70 nas pequenas, o que confirma que a redução a 224~px custa justamente os achados pequenos apontados na crítica ao TP1. A incidência é o eixo que mais muda o comportamento. A prevalência é de 40\% em AP e 9\% em PA, e só a incidência gera AUC de 0,716 \ci{0,700}{0,732}. A AUC dentro de AP é menor que dentro de PA em todos os modelos (de $-$0,04 a $-$0,06, IC abaixo de zero), e o limiar único opera como um prior de incidência: em AP, sensibilidade 0,88 e especificidade 0,54; em PA, 0,65 e 0,91. Em uma regressão logística dos FN, a lesão pequena (OR 2,16 \ci{1,48}{3,17} para T1 contra T2) e a incidência PA (OR 2,86 \ci{1,95}{4,19} contra AP) persistem quando ajustadas uma pela outra. Sexo e faixa etária não mostram diferença (IC cruzam zero), o que é ausência de evidência, não prova de equidade.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{figures/fig_casos.png}
+\caption{Casos de maior confiança do DINOv2 FT em cada categoria e o caso mais próximo do limiar, escolhidos por regra registrada antes de gerar os mapas. Coluna 1: radiografia com caixas do especialista (verde). Demais: Grad-CAM de três modelos com ajuste fino e do DINOv2 congelado, e IG (linha de base borrada) do DINOv2 FT; $p$ é o escore do modelo, o contorno ciano marca a região acima de 50\% do máximo e o $\times$, o ponto do \emph{pointing game}. No FN e no VN, o Grad-CAM dos modelos com ajuste fino vai para bordas e marcadores, não para a caixa.}
+\label{fig:casos}
+\end{figure*}
+
+\textbf{P5: explicabilidade.} No teste de randomização, apenas o Grad-CAM depende dos pesos: com a rede inteira randomizada, a correlação de Spearman com o mapa original fica entre $-$0,16 e 0,12. O IG mantém correlação de 0,26 a 0,72 e se aproxima da intensidade da própria imagem, e o \emph{rollout} não muda quando a cabeça é randomizada. As conclusões de localização, portanto, apoiam-se no Grad-CAM. Nos 1.324 positivos, o mapa a priori acerta 0,557 \ci{0,517}{0,595} no \emph{pointing game}, mais que o Grad-CAM de qualquer modelo (0,44 a 0,54). Restrito aos verdadeiros positivos, só o XRV supera o a priori (+0,074 \ci{0,031}{0,121}). O DINOv2 FT empata com ele. Nos falsos negativos, o Grad-CAM quase nunca cai na caixa (0,02 a 0,06) e concentra 0,49 a 0,70 da energia na faixa de borda que ocupa 36\% da área, o que sugere uso de marcadores de texto, eletrodos e bordas do campo quando não há opacidade evidente (Fig.~\ref{fig:casos}), um atalho do tipo descrito por DeGrave et al.~\cite{degrave2021}. O IG do DINOv2 FT acerta 0,78 (0,02 no congelado), mas, sem passar no teste de sanidade, esse número não indica plausibilidade clínica.
+
+\textbf{Análise de erro.} Os falsos positivos do DINOv2 FT são quase todos da classe ``No Lung Opacity / Not Normal'' (37\% dessas imagens, contra 1\% das normais): o modelo separa normal de anormal e confunde pneumonia com outras anormalidades. Dos positivos, 11\% são perdidos pelos três modelos com ajuste fino, candidatos a ambiguidade real ou ruído de rótulo, o que não foi verificado.
+
+\textbf{Limitações.} Uma só resolução (224~px); arquitetura e pré-treino confundidos em P2; grade de taxa de dois pontos, na borda em alguns modelos; sobreposição de pacientes CheXpert--NIH descartada pela origem institucional, não verificada; mapas de uma semente; e avaliação de classificação, não de detecção.
+
+\section{Conclusão}
+
+Com uma partição agrupada pelo paciente real, que corrige um vazamento que afetaria 70\% do teste, modelos pré-treinados superam o baseline clássico por até 0,083 de AUC-ROC, e o ajuste fino é necessário nas duas famílias. O DINOv2 é o melhor modelo, mas sua vantagem sobre a ResNet50 é pequena e concentrada em lesões pequenas; o pré-treino médico não supera o geral com o orçamento usado. Entre as estratégias de ajuste fino, o agendador com \emph{warmup} é o fator decisivo. Os modelos usam a incidência AP/PA como prior, e os mapas confiáveis (Grad-CAM) não localizam melhor que a distribuição a priori das lesões. Próximos passos: maior resolução, limiar por incidência pré-registrado e avaliação da detecção.
+
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{99}
+\footnotesize
+\bibitem{shih2019} G. Shih \emph{et al.}, ``Augmenting the National Institutes of Health chest radiograph dataset with expert annotations of possible pneumonia,'' \emph{Radiology: Artificial Intelligence}, vol. 1, no. 1, e180041, 2019.
+\bibitem{wang2017} X. Wang, Y. Peng, L. Lu, Z. Lu, M. Bagheri, and R. M. Summers, ``ChestX-ray8: Hospital-scale chest X-ray database and benchmarks on weakly-supervised classification and localization of common thorax diseases,'' in \emph{Proc. CVPR}, 2017, pp. 2097--2106.
+\bibitem{menegola2017} A. Menegola, M. Fornaciali, R. Pires, F. V. Bittencourt, S. Avila, and E. Valle, ``Knowledge transfer for melanoma screening with deep learning,'' in \emph{Proc. IEEE ISBI}, 2017, pp. 297--300.
+\bibitem{raghu2019} M. Raghu, C. Zhang, J. Kleinberg, and S. Bengio, ``Transfusion: Understanding transfer learning for medical imaging,'' in \emph{Proc. NeurIPS}, 2019.
+\bibitem{oquab2024} M. Oquab \emph{et al.}, ``DINOv2: Learning robust visual features without supervision,'' \emph{Trans. Mach. Learn. Res.}, 2024.
+\bibitem{perezgarcia2025} F. Pérez-García \emph{et al.}, ``Exploring scalable medical image encoders beyond text supervision,'' \emph{Nature Machine Intelligence}, vol. 7, pp. 119--130, 2025.
+\bibitem{cohen2022} J. P. Cohen \emph{et al.}, ``TorchXRayVision: A library of chest X-ray datasets and models,'' in \emph{Proc. MIDL}, PMLR 172, 2022, pp. 231--249.
+\bibitem{irvin2019} J. Irvin \emph{et al.}, ``CheXpert: A large chest radiograph dataset with uncertainty labels and expert comparison,'' in \emph{Proc. AAAI}, 2019, pp. 590--597.
+\bibitem{zech2018} J. R. Zech, M. A. Badgeley, M. Liu, A. B. Costa, J. J. Titano, and E. K. Oermann, ``Variable generalization performance of a deep learning model to detect pneumonia in chest radiographs: A cross-sectional study,'' \emph{PLOS Medicine}, vol. 15, no. 11, e1002683, 2018.
+\bibitem{degrave2021} A. J. DeGrave, J. D. Janizek, and S.-I. Lee, ``AI for radiographic COVID-19 detection selects shortcuts over signal,'' \emph{Nature Machine Intelligence}, vol. 3, pp. 610--619, 2021.
+\bibitem{he2016} K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \emph{Proc. CVPR}, 2016, pp. 770--778.
+\bibitem{dosovitskiy2021} A. Dosovitskiy \emph{et al.}, ``An image is worth 16x16 words: Transformers for image recognition at scale,'' in \emph{Proc. ICLR}, 2021.
+\bibitem{loshchilov2019} I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. ICLR}, 2019.
+\bibitem{loshchilov2017} I. Loshchilov and F. Hutter, ``SGDR: Stochastic gradient descent with warm restarts,'' in \emph{Proc. ICLR}, 2017.
+\bibitem{howard2018} J. Howard and S. Ruder, ``Universal language model fine-tuning for text classification,'' in \emph{Proc. ACL}, 2018, pp. 328--339.
+\bibitem{delong1988} E. R. DeLong, D. M. DeLong, and D. L. Clarke-Pearson, ``Comparing the areas under two or more correlated receiver operating characteristic curves: A nonparametric approach,'' \emph{Biometrics}, vol. 44, no. 3, pp. 837--845, 1988.
+\bibitem{obuchowski1997} N. A. Obuchowski, ``Nonparametric analysis of clustered ROC curve data,'' \emph{Biometrics}, vol. 53, no. 2, pp. 567--578, 1997.
+\bibitem{holm1979} S. Holm, ``A simple sequentially rejective multiple test procedure,'' \emph{Scand. J. Statist.}, vol. 6, no. 2, pp. 65--70, 1979.
+\bibitem{selvaraju2017} R. R. Selvaraju, M. Cogswell, A. Das, R. Vedantam, D. Parikh, and D. Batra, ``Grad-CAM: Visual explanations from deep networks via gradient-based localization,'' in \emph{Proc. ICCV}, 2017, pp. 618--626.
+\bibitem{sundararajan2017} M. Sundararajan, A. Taly, and Q. Yan, ``Axiomatic attribution for deep networks,'' in \emph{Proc. ICML}, 2017, pp. 3319--3328.
+\bibitem{abnar2020} S. Abnar and W. Zuidema, ``Quantifying attention flow in transformers,'' in \emph{Proc. ACL}, 2020, pp. 4190--4197.
+\bibitem{adebayo2018} J. Adebayo, J. Gilmer, M. Muelly, I. Goodfellow, M. Hardt, and B. Kim, ``Sanity checks for saliency maps,'' in \emph{Proc. NeurIPS}, 2018.
+\bibitem{zhang2018} J. Zhang, S. A. Bargal, Z. Lin, J. Brandt, X. Shen, and S. Sclaroff, ``Top-down neural attention by excitation backprop,'' \emph{Int. J. Comput. Vis.}, vol. 126, pp. 1084--1102, 2018.
+\end{thebibliography}
+
+\end{document}
