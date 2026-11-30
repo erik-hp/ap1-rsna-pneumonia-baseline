@@ -2,7 +2,7 @@
 # (nbconvert) com os pesos publicados e imprime o notebook executado e a conferência
 # no log, em base64. Nada é treinado.
 # Requer: GPU T4, Internet ligada, competição rsna-pneumonia-detection-challenge
-# e dataset erikholanda/ap2-rsna-pneumonia-weights.
+# e datasets erikholanda/ap2-rsna-pneumonia-weights e erikholanda/ap2-rsna-pneumonia-weights-ablation.
 import base64, io, os, subprocess, tarfile
 
 COMMIT = "__COMMIT__"

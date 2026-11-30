@@ -28,7 +28,7 @@ treinados, sem retreinar**. Pesos: Kaggle Dataset público
 sementes 42, 43 e 44).
 
 **Como rodar (Kaggle):** *Add Input* → competição `rsna-pneumonia-detection-challenge` e dataset
-`erikholanda/ap2-rsna-pneumonia-weights`; acelerador GPU T4; Internet ligada (clona o repositório e instala
+`erikholanda/ap2-rsna-pneumonia-weights` (e, para regenerar a ablação, `erikholanda/ap2-rsna-pneumonia-weights-ablation`); acelerador GPU T4; Internet ligada (clona o repositório e instala
 `timm`/`torchxrayvision`). *Run All*. Tempo esperado numa T4: ~25 min (cache das imagens ~5 min, inferência
 ~3 min, bootstrap ~12 min em CPU, explicabilidade ~3 min). Fora do Kaggle, defina `AP2_DATA_DIR` (pasta com
 `stage_2_train_images/` e `stage_2_train_labels.csv`) e `AP2_WEIGHTS_DIR`.
@@ -126,7 +126,11 @@ def locate(env, pattern, up):
 DATA_DIR = locate("AP2_DATA_DIR", "stage_2_train_labels.csv", 1)
 WEIGHTS_ROOT = locate("AP2_WEIGHTS_DIR", "dinov2_vitb14_ft_cosine_llrd_main/weights_seed42.pt", 2)
 RES = REPO / "results"
-print("dados:", DATA_DIR, "\npesos:", WEIGHTS_ROOT)
+try:  # pesos das variantes da ablação (dataset erikholanda/ap2-rsna-pneumonia-weights-ablation), opcional
+    ABL_WEIGHTS_ROOT = locate("AP2_ABL_WEIGHTS_DIR", "dinov2_vitb14_ft_cosine_llrd_alt/weights_seed42.pt", 2)
+except FileNotFoundError:
+    ABL_WEIGHTS_ROOT = None
+print("dados:", DATA_DIR, "\npesos:", WEIGHTS_ROOT, "\npesos da ablação:", ABL_WEIGHTS_ROOT)
 """)
 
 md(r"""
@@ -136,8 +140,9 @@ md(r"""
 """)
 
 code(r"""
-sums = WEIGHTS_ROOT / "SHA256SUMS.txt"
-sha = R.check_sha256(sums) if sums.exists() else pd.DataFrame(columns=["file", "ok"])
+sha = [R.check_sha256(r / "SHA256SUMS.txt").assign(dataset=r.name)
+       for r in (WEIGHTS_ROOT, ABL_WEIGHTS_ROOT) if r is not None and (r / "SHA256SUMS.txt").exists()]
+sha = pd.concat(sha, ignore_index=True) if sha else pd.DataFrame(columns=["file", "ok", "dataset"])
 display(sha)
 assert len(sha) == 0 or sha.ok.all(), "SHA-256 divergente: pesos corrompidos ou de outra versão"
 """)
@@ -306,7 +311,7 @@ SHORT = {"constant_main": "constant", "cosine_main": "cosine", "cosine_llrd_none
 def short_name(p):
     rel = p.parent.relative_to(ABL)
     base = SHORT.get(rel.name.replace("dinov2_vitb14_ft_", ""), rel.name)
-    return base if len(rel.parts) == 1 else f"{base}@{rel.parts[0]}"
+    return base if len(rel.parts) == 1 else f"{base}@{'/'.join(rel.parts[:-1])}"
 
 
 abl_summ, abl_boot, abl_rows, abl_fid = {}, {}, [], []
@@ -315,9 +320,11 @@ ARCHS = {"dinov2_vitb14": "dinov2_vitb14", "resnet50_in1k": "resnet50_in1k", "xr
 
 
 def ablation_weights(config, seeds):
+    if ABL_WEIGHTS_ROOT is None:
+        return None
     hits = {}
     for k in seeds:
-        h = sorted(glob.glob(str(WEIGHTS_ROOT / "**" / config / f"weights_seed{k}.pt"), recursive=True))
+        h = sorted(glob.glob(str(ABL_WEIGHTS_ROOT / "**" / config / f"weights_seed{k}.pt"), recursive=True))
         if len(h) != 1:
             return None
         hits[k] = h[0]
@@ -368,7 +375,8 @@ for p in sorted(ABL.glob("**/predictions_test.csv")):
                      "arquivo": str(p.relative_to(REPO))})
 abl_fid = pd.DataFrame(abl_fid, columns=["variante", "config", "seed", "spearman", "pesos", "corresponde"])
 # todo conjunto de pesos de ablação publicado precisa corresponder a alguma execução salva
-pub_sets = {Path(f).parent.name for f in glob.glob(str(WEIGHTS_ROOT / "**" / "weights_seed*.pt"), recursive=True)}
+pub_sets = set() if ABL_WEIGHTS_ROOT is None else {
+    Path(f).parent.name for f in glob.glob(str(ABL_WEIGHTS_ROOT / "**" / "weights_seed*.pt"), recursive=True)}
 pub_sets -= {c for _, c in R.FT_MODELS.values()}
 cmp_abl_w = pd.DataFrame([{"pesos_publicados": c,
                            "ok": bool(abl_fid[(abl_fid.config == c) & abl_fid.corresponde].shape[0])}
