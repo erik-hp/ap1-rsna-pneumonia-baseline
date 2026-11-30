@@ -133,7 +133,9 @@ quadro muda:
 0,716 [0,700–0,732], porque a prevalência é de 40% em AP e de 9% em PA. Dentro
 de cada incidência, a AUC cai, mas segue bem acima de 0,5. No DINOv2 FT, por
 exemplo, ela vai de 0,894 no geral para 0,833 [0,814–0,853] em AP e 0,894 em
-PA, padrão que se repete em todos os modelos. Parte do ganho global vem do
+PA, padrão que se repete em todos os modelos. Nesta tabela, a AUC é a do escore médio
+das 3 sementes (por isso 0,894, e não a média das AUCs por semente, 0,892, usada
+nos outros documentos). Parte do ganho global vem do
 atalho, mas os modelos não se reduzem a ele.
 
 **Borda da imagem** (`shortcut_border.csv`, faixa de 10% = 36% da área, em
