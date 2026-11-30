@@ -32,7 +32,7 @@ import torch
 
 from rsna_baseline.dl_data import build_image_cache
 from rsna_baseline.evaluation import classification_metrics
-from rsna_baseline.finetune import MODELS, FTConfig, predict, train_finetune
+from rsna_baseline.finetune import MODELS, FTConfig, compact_state_dict, predict, train_finetune
 from rsna_baseline.holdout import paired_bootstrap, summarize
 from rsna_baseline.splits import check_split
 
@@ -133,7 +133,7 @@ def main():
                 model, info = run(best_lr, seed)
             info["test_score"] = predict(model, images, idx["test"])
             if args.save_weights:
-                torch.save({k: v.half() if v.is_floating_point() else v for k, v in model.state_dict().items()},
+                torch.save(compact_state_dict(model),
                            cdir / f"weights_seed{seed}.pt")
             runs.append(info)
             del model
