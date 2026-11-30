@@ -60,8 +60,8 @@ DINOv2 FT:
 
 | Estrato | n pos / neg | AUC [IC 95%] | Sensibilidade | Especificidade |
 | --- | --- | --- | --- | --- |
-| Todos | 1.324 / 4.313 | 0,894 [0,884; 0,907] | 0,83 | 0,78 |
-| AP | 1.046 / 1.548 | 0,833 [0,816; 0,852] | **0,88** | **0,54** |
+| Todos | 1.324 / 4.313 | 0,894 [0,881; 0,906] | 0,83 | 0,78 |
+| AP | 1.046 / 1.548 | 0,833 [0,812; 0,853] | **0,88** | **0,54** |
 | PA | 278 / 2.765 | 0,894 [0,872; 0,912] | **0,65** | **0,91** |
 | Feminino / Masculino | 485 / 1.800; 839 / 2.513 | 0,901 / 0,889 | 0,83 / 0,84 | 0,80 / 0,76 |
 | <30, 30–44, 45–59, ≥60 anos | 301 a 490 pos | 0,902 / 0,912 / 0,888 / 0,879 | 0,82 a 0,85 | 0,76 a 0,80 |
@@ -90,7 +90,7 @@ Achados:
    erro-padrão agrupado por paciente (`fn_logistica_dinov2_ft.csv`): área T1 vs
    T2 OR 2,16 [1,48; 3,17], T3 vs T2 OR 0,46 [0,27; 0,78], AP vs PA OR 0,35
    [0,24; 0,51]. Sexo, idade e nº de caixas não entram (IC cruzam 1). Os dois
-   efeitos são independentes: lesão pequena é perdida mais, e a mesma lesão é
+   efeitos persistem quando ajustados um pelo outro: lesão pequena é perdida mais, e a mesma lesão é
    perdida mais em PA.
 4. **A vantagem do DINOv2 FT sobre o ResNet50 FT está nas lesões pequenas.** Em
    T1, +0,032 [0,022; 0,043]; em 1 caixa, +0,028; em PA, +0,024. Em T3 a
