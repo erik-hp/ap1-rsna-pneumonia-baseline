@@ -41,7 +41,7 @@ sementes 42, 43 e 44).
 | Limiar de Youden (validação), métricas por semente, média ± DP, IC 95% (bootstrap por paciente NIH) | **Regenerado** a partir dos escores acima |
 | Diferenças pareadas entre modelos de ajuste fino | **Regenerado** |
 | Diferenças pareadas contra RF (TP1) e sondas lineares | Ajuste fino **regenerado**; RF e sondas **lidos** de `results/` (o RF e a cabeça da sonda exigem treino; os pesos publicados são só do ajuste fino) |
-| Tabelas de ablação (agendador, LLRD, aumento) | **Lidos** de `predictions_test.csv` salvos (cada variante exige treinar outro modelo; só os pesos da configuração principal foram publicados). Métricas e IC são **recalculados** dessas predições; a configuração principal entra com os escores regenerados |
+| Tabelas de ablação (agendador, LLRD, aumento) | **Regenerado dos pesos** para cada variante cujos pesos estão no dataset e reproduzem a execução salva; as demais (por exemplo, checagens de LR sem pesos) são **lidas** de `predictions_test.csv`, com métricas e IC recalculados. A coluna `origem` da tabela diz qual. A configuração principal entra regenerada |
 | Grad-CAM: pointing game e energia na caixa, todos os 1.324 positivos do teste | **Regenerado dos pesos** (semente 42) |
 | Figura de casos (Grad-CAM dos 3 modelos, IG com base borrada e rollout do DINOv2 FT) | **Regenerado dos pesos**; a coluna *DINOv2 congelado* vem dos mapas salvos (a sonda não tem pesos publicados) |
 | IG em todos os positivos, cascata de randomização, figuras `fig_pointing` e `fig_randomizacao` | **Lidos** de `results/ap2_explain/` (2,1 h de GPU; a parte barata do mesmo cálculo é regenerada acima e conferida) |
@@ -285,13 +285,17 @@ display(cmp_pd[~cmp_pd.ok])
 """)
 
 md(r"""
-## 6. Ablações (lidas de resultados salvos; métricas recalculadas)
+## 6. Ablações (regeneradas dos pesos quando publicados; senão, lidas)
 
-Cada variante (agendador constante/cosseno, sem LLRD, aumento `none`/`alt`, checagens de LR) exige treinar
-outro modelo, e só os pesos da configuração principal foram publicados. Aqui as métricas e os IC são
-**recalculados** a partir dos `predictions_test.csv` salvos (escores + predição binária com o limiar de
-validação de cada execução) e conferidos com `summary.csv`. A configuração principal (`cosine_llrd` + `main`)
-entra com os escores **regenerados** da Seção 3, e as diferenças pareadas usam as mesmas sementes dos dois lados.
+Para cada execução de ablação salva em `results/ap2_ablation/**/predictions_test.csv`, o notebook procura no dataset
+de pesos `<config>/weights_seed<k>.pt` de todas as suas sementes. Se existirem e os escores regenerados
+reproduzirem os salvos (Spearman ≥ `TOL["spearman_min"]` em todas as sementes), a execução é **regenerada**:
+escores de validação e teste, limiar de Youden na validação, métricas e IC. Se não houver pesos, ou se os pesos
+publicados forem de outra execução com o mesmo nome de configuração (por exemplo, outra LR), a execução é **lida**:
+métricas e IC recalculados das predições salvas. A coluna `origem` da tabela diz qual caso se aplica, e todo
+conjunto de pesos de ablação publicado precisa corresponder a alguma execução salva. A configuração principal
+(`cosine_llrd` + `main`) entra com os escores regenerados da Seção 3, e as diferenças pareadas usam as mesmas
+sementes dos dois lados.
 """)
 
 code(r"""
@@ -305,28 +309,78 @@ def short_name(p):
     return base if len(rel.parts) == 1 else f"{base}@{rel.parts[0]}"
 
 
-abl_summ, abl_boot, abl_rows = {}, {}, []
-main_boot_cache = {}
+abl_summ, abl_boot, abl_rows, abl_fid = {}, {}, [], []
+main_boot_cache, infer_cache = {}, {}
+ARCHS = {"dinov2_vitb14": "dinov2_vitb14", "resnet50_in1k": "resnet50_in1k", "xrv_densenet121_chex": "xrv_densenet121_chex"}
+
+
+def ablation_weights(config, seeds):
+    hits = {}
+    for k in seeds:
+        h = sorted(glob.glob(str(WEIGHTS_ROOT / "**" / config / f"weights_seed{k}.pt"), recursive=True))
+        if len(h) != 1:
+            return None
+        hits[k] = h[0]
+    return hits
+
+
+def infer(path, arch):
+    if path not in infer_cache:
+        m = load_finetuned(arch, path, DEV)
+        assert not nonfinite_bn(m), path
+        infer_cache[path] = (R.predict_uint8(m, img_va), R.predict_uint8(m, img_te))
+        del m
+        if DEV == "cuda":
+            torch.cuda.empty_cache()
+    return infer_cache[path]
+
+
 t = time.time()
 for p in sorted(ABL.glob("**/predictions_test.csv")):
-    name = short_name(p)
+    name, config = short_name(p), p.parent.name
     _, s, pr = R.predictions_from_csv(p, te.patientId)
     seeds = tuple(sorted(s))
-    ps = pd.DataFrame([{"seed": k, **classification_metrics(y_te, s[k], pr[k])} for k in seeds])
+    origem = "lido"
+    w = ablation_weights(config, seeds)
+    if w is not None:
+        arch = next(a for a in ARCHS if config.startswith(a))
+        vs, ts = {}, {}
+        for k in seeds:
+            vs[k], ts[k] = infer(w[k], arch)
+        rho = {k: R.fidelity(ts[k], s[k], 0.5, 0.5)["spearman"] for k in seeds}
+        match = min(rho.values()) >= R.TOL["spearman_min"]
+        abl_fid += [{"variante": name, "config": config, "seed": k, "spearman": rho[k], "pesos": w[k],
+                     "corresponde": match} for k in seeds]
+        if match:
+            origem = "regenerado"
+            ps, _, pr = R.evaluate_seeds(y_va, vs, y_te, ts)
+            s = ts
+    if origem == "lido":
+        ps = pd.DataFrame([{"seed": k, **classification_metrics(y_te, s[k], pr[k])} for k in seeds])
     summ_a, b = R.bootstrap_summary(y_te, s, pr, grp_te, ps, n_boot=N_BOOT, seed=42)
-    summ_a.insert(0, "config", p.parent.name)
+    summ_a.insert(0, "config", config)
     abl_summ[name], abl_boot[name] = summ_a, b
     if seeds not in main_boot_cache:  # principal regenerada, restrita às mesmas sementes
         main_boot_cache[seeds] = R.bootstrap_summary(
             y_te, {k: test_s["dino_ft"][k] for k in seeds}, {k: preds["dino_ft"][k] for k in seeds}, grp_te,
             per_seed["dino_ft"][per_seed["dino_ft"].seed.isin(seeds)], n_boot=N_BOOT, seed=42)[1]
-    abl_rows.append({"variante": name, "sementes": ",".join(map(str, seeds)), "arquivo": str(p.relative_to(REPO))})
+    abl_rows.append({"variante": name, "sementes": ",".join(map(str, seeds)), "origem": origem,
+                     "arquivo": str(p.relative_to(REPO))})
+abl_fid = pd.DataFrame(abl_fid, columns=["variante", "config", "seed", "spearman", "pesos", "corresponde"])
+# todo conjunto de pesos de ablação publicado precisa corresponder a alguma execução salva
+pub_sets = {Path(f).parent.name for f in glob.glob(str(WEIGHTS_ROOT / "**" / "weights_seed*.pt"), recursive=True)}
+pub_sets -= {c for _, c in R.FT_MODELS.values()}
+cmp_abl_w = pd.DataFrame([{"pesos_publicados": c,
+                           "ok": bool(abl_fid[(abl_fid.config == c) & abl_fid.corresponde].shape[0])}
+                          for c in sorted(pub_sets)], columns=["pesos_publicados", "ok"])
+display(abl_fid.drop(columns="pesos").round(6))
+display(cmp_abl_w)
 print(f"ablações: {len(abl_summ)} configurações em {time.time() - t:.0f}s")
 
 abl_pub = pd.read_csv(ABL / "summary.csv")
 top = [s for n, s in abl_summ.items() if "@" not in n and s.config.iloc[0] in set(abl_pub.config)]
 cmp_abl = R.compare_summary(pd.concat(top), abl_pub)
-abl_table = R.paper_table({**{f"{k} (lido)": v for k, v in abl_summ.items()},
+abl_table = R.paper_table({**{f"{k} ({r['origem']})": v for (k, v), r in zip(abl_summ.items(), abl_rows)},
                            "cosine_llrd + main, principal (regenerado)": summ["dino_ft"]})
 abl_table.insert(1, "sementes", [r["sementes"] for r in abl_rows] + [",".join(map(str, R.SEEDS))])
 abl_table.to_csv(OUT / "tabela_ablacao.csv", index=False)
@@ -622,7 +676,8 @@ checks = R.all_checks({
     "fidelidade dos escores (Spearman)": fid,
     "tabela principal (ajuste fino)": cmp_main,
     "diferenças pareadas (principal)": cmp_pd,
-    "ablação: métricas recalculadas": cmp_abl,
+    "ablação: métricas (regeneradas ou recalculadas)": cmp_abl,
+    "ablação: pesos publicados correspondem a execuções salvas": cmp_abl_w,
     "ablação: diferenças pareadas": cmp_pd_abl,
     "Grad-CAM: localização": cmp_loc,
     "figura de casos: mapas": cmp_maps,

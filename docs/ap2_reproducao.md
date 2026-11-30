@@ -32,7 +32,7 @@ o notebook executado e a conferência no log.
 | Limiar de Youden, métricas, média ± DP, IC 95% por paciente NIH | regenerado |
 | Diferenças pareadas entre modelos de ajuste fino | regenerado |
 | RF do TP1 e sondas lineares (linhas da tabela e lado "b" das diferenças) | lido de `results/` (exigem treino) |
-| Ablações | lido dos `predictions_test.csv` salvos, com métricas e IC recalculados; a configuração principal entra regenerada |
+| Ablações | regenerado dos pesos para cada variante publicada no dataset (conferido contra a execução salva); as execuções sem pesos são lidas dos `predictions_test.csv`, com métricas e IC recalculados; a configuração principal entra regenerada |
 | Grad-CAM: pointing game, energia e IoU nos 1.324 positivos | regenerado (semente 42) |
 | Figura de casos (`fig_casos_artigo.png`) | regenerada; a coluna "DINOv2 congelado" vem dos mapas salvos |
 | IG e rollout em todos os positivos, cascata de randomização, `fig_pointing.png`, `fig_randomizacao.png` | lido de `results/ap2_explain/` (2,1 h de GPU) |
