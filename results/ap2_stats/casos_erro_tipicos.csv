@@ -1,0 +1,8 @@
+categoria,celula,patientId,group,y_true,score,view,sex,age,class,n_boxes,box_area_frac
+FN,area T1 pequena,3c8ebe92-dc43-48b9-bbfd-03dbc128d2af,17555,1,0.11777492,PA,M,67,Lung Opacity,1.0,0.030364990234375
+FN,area T2 media,b950ffe8-3423-46ea-b4dc-14064fa60587,1583,1,0.1404541,AP,M,17,Lung Opacity,2.0,0.0843353271484375
+FN,area T3 grande,a37dc7a9-8b22-461b-99d2-c77109da8220,5094,1,0.21900326,AP,F,56,Lung Opacity,2.0,0.135467529296875
+FP,No Lung Opacity / Not Normal / AP,6dc7ebda-bae1-4ccf-8aee-d1371f0dd2df,14956,0,0.56499875,AP,M,42,No Lung Opacity / Not Normal,,
+FP,No Lung Opacity / Not Normal / PA,c400835c-47b2-46bd-9782-223e14d3090f,20147,0,0.47003713,PA,M,42,No Lung Opacity / Not Normal,,
+FP,Normal / AP,cdb6e5a6-9532-4417-986b-5bec341e9096,25623,0,0.36455128,AP,M,48,Normal,,
+FP,Normal / PA,c2c8408e-74e8-4948-8f4f-9fc28e1f266b,4809,0,0.3331777,PA,F,37,Normal,,
