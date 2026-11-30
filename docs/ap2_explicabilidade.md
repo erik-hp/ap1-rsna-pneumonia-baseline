@@ -48,9 +48,9 @@ enunciado pede para disponibilizar, não reproduziam os números. Este PR faz
 duas coisas. (1) `run_finetune.py` passa a salvar as estatísticas de BN em fp32
 (`compact_state_dict`). (2) Na explicabilidade, só os canais não finitos são
 reestimados, com 2.048 imagens de treino sob o aumento `main` (X13), e a
-fidelidade volta a 0,999998. Os pesos do XRV no Kaggle continuam quebrados.
-Para publicá-los, é preciso salvar a versão reparada ou retreinar com o
-salvamento corrigido.
+fidelidade volta a 0,999998. As 3 sementes do XRV foram reparadas da mesma
+forma e salvas com BN em fp32 (`scripts/repair_xrv_weights.py`, kernel
+`ap2-xrv-weights-repaired`); ver `docs/ap2_pesos.md`.
 
 ## Métodos
 
