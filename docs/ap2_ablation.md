@@ -7,67 +7,63 @@ bootstrap pareado (2.000 reamostragens de pacientes NIH, seed 42). As 5.637 imag
 são as mesmas dos baselines, e nenhuma imagem foi excluída. Por isso todos os `bootstrap_test.csv` são pareados
 linha a linha com os do probe, do ajuste fino e do RF.
 
-Execução: kernel privado `erikholanda/ap2-abl-dinov2` (`kaggle/ap2-abl-dinov2.py`, commit 021d2c5), uma
-única sessão T4 sequencial com 8,2 h de duração. Cada treino de DINOv2 leva cerca de 34 min. A checagem da LR 1e-5
-(abaixo) rodou nos kernels `ap2-abl-dinov2-lr1e5-*`.
+**Execuções que entram nas tabelas.** São os kernels privados `erikholanda/ap2-abl-dinov2-weights-sched`
+(constante e cosseno) e `-weights-aug` (`none` e `alt`), no commit c42755b, com `--save-weights`. Cada um usou uma
+sessão T4, e os dois somam 7,1 h. A escolha da LR foi feita antes, só na validação, nas execuções de
+`results/ap2_ablation/selecao_lr/` (ver abaixo). Os pesos estão publicados em
+https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights-ablation, com `SHA256SUMS.txt` (cópia em
+`results/ap2_ablation/SHA256SUMS.txt`). As predições, métricas e o bootstrap em `results/ap2_ablation/<config>/`
+vêm do mesmo processo que salvou os pesos.
 
 ## Seção 4: estratégia de ajuste fino
 
 As três variantes pedidas pelo enunciado são todas ajuste fino completo com o aumento `main`:
 
-| Variante | Agendador | Taxa por camada | Grade de LR (validação, seed 42) | LR escolhida |
+| Variante | Agendador | Taxa por camada | Grade de LR (AUC-PR de validação, seed 42) | LR escolhida |
 | --- | --- | --- | --- | --- |
-| `constant` | nenhum (taxa constante) | igual | {3e-5, 1e-4} | 3e-5 |
-| `cosine` | warmup linear de 1 época + cosseno | igual | {3e-5, 1e-4}, depois {1e-5} | 1e-5 (ver abaixo) |
-| `cosine_llrd` (principal) | warmup + cosseno | LLRD 0,75 | {5e-5, 1e-4} | 1e-4 |
+| `constant` | nenhum (taxa constante) | igual | 1e-4: 0,539 · 3e-5: 0,652 · **1e-5: 0,713** | 1e-5 |
+| `cosine` | warmup linear de 1 época + cosseno | igual | 1e-4: 0,616 · 3e-5: 0,708 · **1e-5: 0,725** | 1e-5 |
+| `cosine_llrd` (principal) | warmup + cosseno | LLRD 0,75 | 5e-5: 0,728 · **1e-4: 0,731** | 1e-4 |
 
 Sem LLRD, a base da rede recebe a taxa cheia. Com LLRD 0,75 e 13 níveis, o patch embedding recebe 0,75^13 ≈ 1/42
-da taxa da cabeça. Por isso a grade das variantes sem LLRD foi deslocada para baixo, mantendo o mesmo número de
-tentativas (2).
+da taxa da cabeça. Por isso a grade das variantes sem LLRD foi deslocada para baixo. A grade começou em
+{3e-5, 1e-4}. As duas variantes escolheram 3e-5, que era a borda inferior, então a grade foi estendida a 1e-5,
+sempre escolhendo pela validação da seed 42. O teste não participou dessa escolha.
 
 ### Resultados (teste, média de 3 sementes, IC 95% bootstrap de pacientes)
 
 | Variante | LR | AUC-ROC | AUC-PR | Acurácia balanceada | DP sementes (AUC) | Melhor época |
 | --- | --- | --- | --- | --- | --- | --- |
-| `constant` | 3e-5 | 0,841 [0,826–0,855] | 0,618 [0,577–0,655] | 0,760 | 0,017 | 7, 8, 8 |
-| `cosine` | 3e-5 | 0,883 [0,869–0,895] | 0,712 [0,676–0,742] | 0,795 | 0,002 | 8, 8, 8 |
-| `cosine` | 1e-5 | 0,890 (só seed 42) | 0,724 (só seed 42) | 0,803 | — | 8 |
+| `constant` | 1e-5 | 0,884 [0,870–0,895] | 0,714 [0,677–0,744] | 0,797 | 0,001 | 7, 8, 7 |
+| `cosine` | 1e-5 | 0,889 [0,875–0,900] | 0,722 [0,686–0,753] | 0,803 | 0,002 | 8, 5, 8 |
 | **`cosine_llrd`** | 1e-4 | **0,892 [0,879–0,903]** | **0,729 [0,692–0,759]** | **0,805** | 0,001 | 6, 6, 5 |
 
-Diferenças pareadas (`results/ap2_ablation/paired_differences.csv`), em AUC-ROC:
+Diferenças pareadas (`results/ap2_ablation/paired_differences.csv`):
 
-| Comparação | Diferença [IC 95%] |
-| --- | --- |
-| cosseno − constante (efeito do agendador) | +0,042 [0,034–0,049] |
-| cosseno+LLRD − cosseno, com LR 3e-5 no cosseno | +0,009 [0,006–0,012] |
-| cosseno+LLRD − cosseno, com LR 1e-5 no cosseno (só seed 42)¹ | +0,002 [−0,000–0,005] |
-| cosseno+LLRD − constante | +0,051 [0,042–0,059] |
-
-¹ Seed 42 contra seed 42 da principal, mesmo bootstrap de pacientes. Não está em `paired_differences.csv`, que
-só tem as configurações de 3 sementes; foi calculado de `lr_check_1e-5/.../predictions_test.csv` com
-`holdout.paired_bootstrap`.
+| Comparação | AUC-ROC [IC 95%] | AUC-PR [IC 95%] |
+| --- | --- | --- |
+| cosseno − constante (efeito do agendador) | +0,005 [0,003–0,008] | +0,009 [0,002–0,015] |
+| cosseno+LLRD − cosseno (efeito do LLRD) | +0,003 [0,001–0,005] | +0,006 [0,002–0,012] |
+| cosseno+LLRD − constante | +0,008 [0,005–0,011] | +0,015 [0,008–0,023] |
 
 ### Leitura crítica
 
-- **O agendador é o fator que pesa, com uma ressalva igual à do LLRD.** A variante `constant` também escolheu
-  3e-5, a borda inferior da grade, e a taxa constante a 1e-5 ainda não rodou (kernel na fila). O argumento usado
-  abaixo para descontar o LLRD vale aqui também, então o −0,05 é um limite superior do efeito do agendador até essa
-  checagem terminar. Mesmo assim, é improvável que ele some: na validação, a `constant` a 3e-5 (0,652) fica bem
-  abaixo da `cosine` a 3e-5 (0,708), na mesma LR. Com taxa constante, a AUC cai 0,04–0,05 e o desvio entre sementes sobe
-  de 0,002 para 0,017. A seed 44 termina com perda de treino 0,85, contra 0,61 no cosseno. Com 1e-4 constante,
-  a AUC-PR de validação ficou em 0,54. Sem warmup e sem decaimento, o ViT perde parte das representações
-  pré-treinadas logo nas primeiras épocas (validação na época 1: 0,43 com 1e-4 contra 0,55 com 3e-5).
-- **O ganho do LLRD é, em boa parte, um artefato da grade.** Com a grade {3e-5, 1e-4}, a variante `cosine` escolheu 3e-5,
-  na borda inferior, e ficou 0,009 abaixo da principal. Testada a 1e-5, ela alcançou AUC-PR de validação 0,725,
-  empatada com a principal (0,731 e 0,728 nas duas LRs dela), e a diferença no teste caiu para +0,002, com IC
-  cruzando zero. A conclusão defensável é que o LLRD serve como **forma de escolher a taxa**: ele deixa a rede menos
-  sensível a uma LR alta na base. Com a LR certa, ele não acrescenta desempenho mensurável. Ele continua sendo a
-  estratégia final por ser a prática padrão em ViTs e por ter sido escolhido antes da ablação.
-- **Orçamento de ajuste desigual (ressalva).** O `cosine` teve 3 LRs testadas, contra 2 da principal e do
-  `constant`. A assimetria favorece o `cosine`, e mesmo assim ele não supera a principal. A LR 1e-5 também é
-  borda, e a validação ainda subia na época 8, então o `cosine` pode estar limitado pelo orçamento de 8 épocas.
-- **Variantes não testadas:** descongelamento gradual e LP-FT. O enunciado aceita LLRD como a 3ª variante.
-  O regime "só a cabeça" é o linear probe (AUC 0,858).
+- **Com a LR ajustada, as três estratégias ficam a menos de 0,01 de AUC umas das outras.** A ordem é a esperada
+  (constante < cosseno < cosseno+LLRD), e os IC das diferenças pareadas ficam fora de zero. Mas a variação entre
+  reexecuções da mesma configuração chega a 0,005 de AUC (ver "Reprodutibilidade" abaixo). Por isso, só o efeito
+  combinado (+0,008) é robusto. Os efeitos isolados do agendador (+0,005) e do LLRD (+0,003) estão no mesmo
+  tamanho do ruído de treino. O bootstrap de pacientes não captura esse ruído.
+- **O fator dominante é a LR, não a estratégia.** Na mesma estratégia constante, passar de 3e-5 para 1e-5 sobe a
+  AUC de 0,841 para 0,884 (+0,042 [0,035–0,050]). Essa diferença é 5 vezes maior que qualquer diferença entre
+  estratégias. A primeira versão desta ablação (PR #12) atribuía −0,05 ao agendador e −0,009 ao LLRD, mas os dois
+  números eram artefato da LR na borda da grade. A leitura que fica para o artigo: o LLRD e o warmup + cosseno
+  tornam o ajuste fino **menos sensível à LR**. Com 1e-4, o cosseno+LLRD funciona, enquanto o cosseno sem LLRD
+  fica em 0,616 de AUC-PR de validação e a taxa constante em 0,539. Com a LR certa, o ganho que sobra é pequeno.
+- **Ressalvas.** (1) As variantes sem LLRD tiveram 3 LRs testadas, contra 2 da principal. A assimetria favorece
+  as variantes, e mesmo assim elas ficam abaixo. (2) 1e-5 continua sendo a borda inferior da grade, e no
+  cosseno a validação ainda sobe até a época 8 em duas sementes. Uma LR menor com mais épocas poderia ajudar as
+  variantes, mas isso muda o orçamento de treino. (3) Descongelamento gradual e LP-FT não foram testados. O
+  enunciado aceita LLRD como a 3ª variante, e o regime "só a cabeça" é o linear probe (AUC 0,858).
 
 ## Seção 5: aumento de dados
 
@@ -85,45 +81,66 @@ na ordem de `patientId`.
 Nas duas políticas, o aumento serve à **regularização**, não ao rebalanceamento. O desbalanceamento é tratado
 na perda (`pos_weight`).
 
-| Política | AUC-ROC | AUC-PR | Acurácia balanceada | Melhor época | Perda final de treino |
-| --- | --- | --- | --- | --- | --- |
-| `none` | 0,885 [0,872–0,897] | 0,716 [0,680–0,747] | 0,800 | 4, 3, 2 | 0,18 |
-| `alt` | 0,890 [0,876–0,901] | 0,729 [0,693–0,759] | 0,801 | 6, 7, 6 | 0,59 |
-| **`main`** | **0,892 [0,879–0,903]** | **0,729 [0,692–0,759]** | **0,805** | 6, 6, 5 | 0,58 |
+| Política | AUC-ROC | AUC-PR | Acurácia balanceada | DP sementes (AUC) | Melhor época | Perda final de treino |
+| --- | --- | --- | --- | --- | --- | --- |
+| `none` | 0,881 [0,867–0,892] | 0,706 [0,669–0,737] | 0,791 | 0,003 | 4, 3, 4 | 0,18 |
+| `alt` | 0,891 [0,877–0,902] | 0,729 [0,693–0,761] | 0,802 | 0,001 | 6, 6, 6 | 0,59 |
+| **`main`** | **0,892 [0,879–0,903]** | **0,729 [0,692–0,759]** | **0,805** | 0,001 | 6, 6, 5 | 0,58 |
 
 | Comparação | AUC-ROC [IC 95%] | AUC-PR [IC 95%] |
 | --- | --- | --- |
-| main − none | +0,007 [0,003–0,010] | +0,013 [0,006–0,019] |
-| alt − none | +0,004 [0,001–0,007] | +0,013 [0,004–0,021] |
-| main − alt | +0,002 [0,000–0,005] | −0,000 [−0,006–0,005] |
+| main − none | +0,011 [0,008–0,015] | +0,023 [0,016–0,031] |
+| alt − none | +0,010 [0,006–0,014] | +0,024 [0,015–0,033] |
+| main − alt | +0,001 [−0,001–0,004] | −0,001 [−0,006–0,005] |
 
 ### Leitura crítica
 
 - **Sem aumento, a rede memoriza.** A perda de treino cai a 0,18, e a AUC-PR de validação atinge o pico nas
-  épocas 2–4 e depois cai (0,719 → 0,607 na seed 42). O ganho do aumento no teste é pequeno (+0,007 de AUC),
-  porque a escolha de checkpoint na validação já funciona como early stopping. Sem esse mecanismo, a diferença
-  seria muito maior: na época 8, a AUC-PR de validação é 0,61 sem aumento, contra 0,72 com aumento.
-- **As duas políticas empatam.** A diferença de AUC-ROC entre `main` e `alt` tem IC que toca zero, e a de AUC-PR
-  é nula. A escolha da `main` como principal se sustenta pela justificativa clínica (menos destrutiva), não pelo
-  desempenho.
+  épocas 3–4 e depois cai (0,719 → 0,618 na seed 42). O aumento vale cerca de +0,01 de AUC no teste, mesmo com
+  o checkpoint escolhido na validação funcionando como early stopping. Sem esse mecanismo, a diferença seria muito
+  maior: na época 8, a AUC-PR de validação fica em 0,61–0,64 sem aumento, contra 0,72 com aumento.
+- **As duas políticas empatam.** As duas diferenças de `main` − `alt` têm IC que cruza zero. A escolha da `main`
+  como principal se sustenta pela justificativa clínica (menos destrutiva), não pelo desempenho.
 - **Ressalva:** a LR não foi reajustada por política. Sem aumento, uma LR menor ou menos épocas poderia
-  reduzir o sobreajuste, embora o checkpoint pela validação já faça parte desse papel.
+  reduzir o sobreajuste.
+
+## Reprodutibilidade entre reexecuções
+
+As variantes de aumento rodaram duas vezes com a mesma configuração e as mesmas sementes. A primeira execução foi
+no kernel `ap2-abl-dinov2`, sem pesos, e está em `results/ap2_ablation/execucao1_sem_pesos/`. A segunda é a
+que entra nas tabelas. O treino em GPU não é determinístico (fp16, kernels cuDNN):
+
+| Configuração | Execução 1 | Execução 2 | Diferença pareada (1 − 2) |
+| --- | --- | --- | --- |
+| `none` | 0,885 | 0,881 | +0,005 [0,003–0,007] |
+| `alt` | 0,890 | 0,891 | −0,001 [−0,002, −0,000] |
+
+Já com o checkpoint nas épocas finais, como no `alt`, a reexecução muda a AUC em cerca de 0,001. Com o checkpoint
+cedo, como no `none` (épocas 2–4, quando a curva de validação ainda oscila), ela chega a 0,005. Diferenças
+desse tamanho entre configurações não devem ser lidas como efeito do fator, mesmo com IC de bootstrap fora de zero.
+Na seed 42, as rodadas de seleção da LR 1e-5 reproduziram a validação das rodadas finais (constante 0,7129 contra
+0,7129; cosseno 0,7247 contra 0,7242).
 
 ## Custo computacional (T4, fp16)
 
-| Configuração | Treinos (grade + sementes) | Tempo total |
+| Execução | Treinos | Tempo |
 | --- | --- | --- |
-| `constant` | 4 | 2,4 h |
-| `cosine` | 4 (+1 na checagem de 1e-5) | 2,3 h (+0,5 h) |
-| `cosine_llrd` + `none` | 3 | 1,7 h |
-| `cosine_llrd` + `alt` | 3 | 1,8 h |
+| Rodadas finais com pesos (`constant`, `cosine` a 1e-5) | 6 | 3,4 h |
+| Rodadas finais com pesos (`none`, `alt`) | 6 | 3,7 h |
+| Seleção da LR (grade {3e-5, 1e-4} com 3 sementes a 3e-5, e checagem de 1e-5) | 14 | 8,1 h |
+| Execução 1 de `none`/`alt` (sem pesos) | 6 | 3,5 h |
 
-Parâmetros treináveis: 85,7 M em todas as configurações (ajuste fino completo).
+Cada treino leva de 32 a 35 min. Parâmetros treináveis: 85,7 M em todas as configurações (ajuste fino completo).
 
 ## Arquivos
 
-- `results/ap2_ablation/<config>/`: `grid.json` (curvas por época de cada LR), `runs.json`,
-  `metrics_by_seed.csv`, `predictions_test.csv`, `bootstrap_test.csv`
-- `results/ap2_ablation/summary.csv`, `paired_differences.csv`, `run_info.json`
-- `results/ap2_ablation/lr_check_1e-5/`: `cosine` com LR 1e-5 (só seed 42)
+- `results/ap2_ablation/<config>/`: rodadas finais (as mesmas dos pesos publicados): `runs.json` (curva por
+  época), `metrics_by_seed.csv`, `predictions_test.csv`, `bootstrap_test.csv`
+- `results/ap2_ablation/summary.csv`, `paired_differences.csv`, `run_info.json`, `SHA256SUMS.txt`
+- `results/ap2_ablation/selecao_lr/`: grade {3e-5, 1e-4} (`*_grade_3e-5_1e-4`, com `grid.json`) e checagens de
+  1e-5 (seed 42 e seeds 43/44, em kernels separados; `scripts/combine_seed_runs.py` junta sementes de kernels
+  diferentes)
+- `results/ap2_ablation/execucao1_sem_pesos/`: 1ª execução de `none` e `alt`, com o `summary.csv` e o
+  `paired_differences.csv` do PR #12
 - `docs/figures/ap2_augmentation_grid.png` e `scripts/make_augmentation_grid.py`
+- `kaggle/ap2-abl-dinov2.py`: modelo dos kernels (o `RUNS` e o `--save-weights` mudam por kernel; ver `kaggle/README.md`)

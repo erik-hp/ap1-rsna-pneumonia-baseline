@@ -1,13 +1,28 @@
 {
-  "commit": "021d2c5419a2fbd501dc53bdcbae50c10033d433",
-  "total_seconds": 29473.170468568802,
-  "seconds_by_config": {
-    "constant_main": 8533.412456989288,
-    "cosine_main": 8283.445300579071,
-    "cosine_llrd_none": 6219.366660356522,
-    "cosine_llrd_alt": 6374.926186800003
+  "sched": {
+    "commit": "c42755b8c03f9633df9ecb62cf3410b028fd8c42",
+    "total_seconds": 13139.213009119034,
+    "seconds_by_config": {
+      "constant_main": 6695.564051151276,
+      "cosine_main": 6393.924541711807
+    },
+    "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+    "torch": "2.11.0+cu130",
+    "gpu": "Tesla T4"
   },
-  "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
-  "torch": "2.11.0+cu130",
-  "gpu": "Tesla T4"
+  "aug": {
+    "commit": "c42755b8c03f9633df9ecb62cf3410b028fd8c42",
+    "total_seconds": 12393.27121591568,
+    "seconds_by_config": {
+      "cosine_llrd_none": 6258.351733207703,
+      "cosine_llrd_alt": 6086.276723146439
+    },
+    "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+    "torch": "2.11.0+cu130",
+    "gpu": "Tesla T4"
+  },
+  "kernels": {
+    "sched": "erikholanda/ap2-abl-dinov2-weights-sched",
+    "aug": "erikholanda/ap2-abl-dinov2-weights-aug"
+  }
 }
