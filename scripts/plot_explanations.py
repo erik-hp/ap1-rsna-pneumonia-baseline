@@ -31,7 +31,8 @@ MODELS = ["resnet50_ft", "xrv_ft", "dinov2_ft", "dinov2_frozen"]
 LABEL = {"resnet50_ft": "ResNet50 FT", "xrv_ft": "XRV-CheXpert FT", "dinov2_ft": "DINOv2 FT",
          "dinov2_frozen": "DINOv2 congelado", "prior_treino": "a priori (treino)"}
 COLOR = {"resnet50_ft": "#257de0", "xrv_ft": "#f47230", "dinov2_ft": "#00b894", "dinov2_frozen": "#f2a600"}
-METHOD = {"gradcam": "Grad-CAM", "ig": "IG", "rollout": "Rollout", "ig_abs": "|IG|"}
+METHOD = {"gradcam": "Grad-CAM", "ig": "IG (base preta)", "ig_blur": "IG (base borrada)", "rollout": "Rollout",
+          "ig_abs": "|IG|"}
 CAT = {"VP": "VP", "FP": "FP", "FN": "FN", "VN": "VN", "limiar": "perto do limiar"}
 OVER = LinearSegmentedColormap.from_list("over", [(1, 0.25, 0.1, 0.0), (1, 0.25, 0.1, 0.85)])
 
@@ -83,7 +84,7 @@ def scores_by_case(res, cases):
     return {(m, p): s for m, p, s in zip(sc.model, sc.patientId, sc.score)}
 
 
-def fig_cases(res, out, columns, rows_sel, fname, width=1.25):
+def fig_cases(res, out, columns, rows_sel, fname, width=1.25, dpi=200):
     z, cases = load_cases(res)
     sc = scores_by_case(res, cases)
     rows = rows_sel(cases)
@@ -105,7 +106,7 @@ def fig_cases(res, out, columns, rows_sel, fname, width=1.25):
         p = axes[0, c].get_title()
         axes[0, c].set_title(f"{LABEL[key]}\n{METHOD[method]}" + (f"\n{p}" if p else ""), fontsize=7)
     fig.tight_layout(pad=0.3)
-    fig.savefig(out / fname, dpi=200)
+    fig.savefig(out / fname, dpi=dpi)
     plt.close(fig)
 
 
@@ -117,7 +118,7 @@ def fig_pointing(res, out):
     for ax, metric, ttl in ((axes[0], "hit", "Pointing game (acerto)"), (axes[1], "energy_in", "Energia dentro da caixa")):
         d = s[(s.metric == metric) & s.model.isin(MODELS)]
         x, labels = 0, []
-        for method in ("gradcam", "ig", "rollout"):
+        for method in ("gradcam", "ig", "ig_blur", "rollout"):
             for key in MODELS:
                 r = d[(d.model == key) & (d.method == method)]
                 if r.empty:
@@ -153,7 +154,7 @@ def fig_pointing(res, out):
 
 def fig_randomization(res, out):
     rs = pd.read_csv(res / "randomization_summary.csv")
-    methods = [m for m in ("gradcam", "ig", "rollout") if m in set(rs.method)]
+    methods = [m for m in ("gradcam", "ig", "ig_blur", "rollout") if m in set(rs.method)]
     fig, axes = plt.subplots(1, len(methods), figsize=(2.6 * len(methods), 2.5), sharey=True)
     for ax, method in zip(np.atleast_1d(axes), methods):
         for key in MODELS:
@@ -161,13 +162,13 @@ def fig_randomization(res, out):
             if d.empty:
                 continue
             n = d.step.max()
-            ax.plot(d.step / n, d.spearman0, color=COLOR[key], lw=2, marker="o", ms=3, label=LABEL[key])
+            ax.plot(np.r_[0, d.step / n], np.r_[1.0, d.spearman0], color=COLOR[key], lw=2, marker="o", ms=3, label=LABEL[key])
             ref = rs[(rs.model == key) & (rs.method == method) & (rs.level == "ref_outra_imagem")]
             if not ref.empty:
                 ax.axhline(ref.spearman0.iloc[0], color=COLOR[key], ls=":", lw=1)
         ax.set_title(f"{METHOD[method]}", fontsize=9)
         ax.set_xlabel("fração da rede randomizada (topo -> base)", fontsize=7)
-        ax.set_ylim(-0.2, 1.02)
+        ax.set_ylim(-0.4, 1.02)
         ax.spines[["top", "right"]].set_visible(False)
         ax.grid(color="#e5e5e5", lw=0.6)
     np.atleast_1d(axes)[0].set_ylabel("Spearman com o mapa original", fontsize=7)
@@ -178,17 +179,17 @@ def fig_randomization(res, out):
 
     z = np.load(res / "maps_randomization.npz", allow_pickle=True)
     img = z["image0"]
-    rows = [(k, m) for k in ("resnet50_ft", "dinov2_ft") for m in ("gradcam", "ig") if f"{k}__{m}__orig" in z]
+    rows = [(k, m) for k in ("resnet50_ft", "dinov2_ft") for m in ("gradcam", "ig_blur") if f"{k}__{m}__orig" in z]
     if not rows:
         return
-    fig, axes = plt.subplots(len(rows), 6, figsize=(7.5, 1.3 * len(rows)))
+    fig, axes = plt.subplots(len(rows), 6, figsize=(7.5, 1.4 * len(rows)))
     axes = np.atleast_2d(axes)
     for r, (k, m) in enumerate(rows):
         depths = sorted({int(n.split("__d")[1]) for n in z.files if n.startswith(f"{k}__{m}__d")}, reverse=True)
         pick = [depths[i] for i in np.unique(np.linspace(0, len(depths) - 1, 5).round().astype(int))]
         keys = [("orig", f"{k}__{m}__orig")] + [(f"até prof. {d}", f"{k}__{m}__d{d}") for d in pick]
         for c, (lab, name) in enumerate(keys[:6]):
-            panel(axes[r, c], img, to224(z[name]), (), lab if r == 0 else None)
+            panel(axes[r, c], img, to224(z[name]), (), lab)
         axes[r, 0].set_ylabel(f"{LABEL[k]}\n{METHOD[m]}", fontsize=7)
         for c in range(len(keys), 6):
             axes[r, c].axis("off")
@@ -205,10 +206,11 @@ def main():
     res, out = Path(a.res), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     full = [("resnet50_ft", "gradcam"), ("xrv_ft", "gradcam"), ("dinov2_ft", "gradcam"), ("dinov2_frozen", "gradcam"),
-            ("resnet50_ft", "ig"), ("dinov2_ft", "ig"), ("dinov2_ft", "rollout"), ("dinov2_frozen", "rollout")]
-    fig_cases(res, out, full, lambda c: c, "fig_casos_completo.png")
-    paper = [("resnet50_ft", "gradcam"), ("dinov2_ft", "gradcam"), ("dinov2_frozen", "gradcam"),
-             ("dinov2_ft", "ig"), ("dinov2_ft", "rollout")]
+            ("resnet50_ft", "ig_blur"), ("xrv_ft", "ig_blur"), ("dinov2_ft", "ig_blur"), ("dinov2_frozen", "ig_blur"),
+            ("dinov2_ft", "ig"), ("dinov2_ft", "rollout"), ("dinov2_frozen", "rollout")]
+    fig_cases(res, out, full, lambda c: c, "fig_casos_completo.png", dpi=110)
+    paper = [("resnet50_ft", "gradcam"), ("xrv_ft", "gradcam"), ("dinov2_ft", "gradcam"), ("dinov2_frozen", "gradcam"),
+             ("dinov2_ft", "ig_blur"), ("dinov2_ft", "rollout")]
     fig_cases(res, out, paper, lambda c: c.groupby("category", sort=False).head(1), "fig_casos_artigo.png", 1.4)
     fig_pointing(res, out)
     fig_randomization(res, out)

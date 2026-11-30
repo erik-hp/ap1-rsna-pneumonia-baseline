@@ -284,6 +284,7 @@ def main():
     summ, pair = X.summarize_localization(loc)
     summ.to_csv(out / "localization_summary.csv", index=False)
     pair.to_csv(out / "localization_paired.csv", index=False)
+    X.localization_by_prediction(loc).to_csv(out / "localization_by_prediction.csv", index=False)
 
     # ----------------------------------------------- randomização (X10)
     rng = np.random.default_rng(args.seed)

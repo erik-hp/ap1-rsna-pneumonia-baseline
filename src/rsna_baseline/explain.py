@@ -447,3 +447,22 @@ def summarize_randomization(rnd: pd.DataFrame) -> pd.DataFrame:
         spearman_sd=("spearman", "std"), spearman0=("spearman0", "mean"),
         frac_degenerate=("degenerate", "mean"), ssim=("ssim", "mean"), ssim_sd=("ssim", "std"),
         n=("image", "nunique")).reset_index()
+
+
+def localization_by_prediction(loc: pd.DataFrame) -> pd.DataFrame:
+    """Acerto por estrato da predição do próprio modelo (VP x FN) e diferença
+    pareada contra o mapa a priori nas MESMAS imagens (IC por paciente NIH)."""
+    prior = loc[loc.model == "prior_treino"].set_index("patientId")["hit"]
+    rows = []
+    for (key, mt), g in loc[loc.model != "prior_treino"].groupby(["model", "method"]):
+        for yp, name in ((1, "VP"), (0, "FN")):
+            h = g[g.y_pred == yp]
+            if h.empty:
+                continue
+            mean, lo, hi = cluster_bootstrap_mean(h["hit"], h["group"])
+            d = h["hit"].to_numpy() - prior.loc[h.patientId].to_numpy()
+            dm, dlo, dhi = cluster_bootstrap_mean(d, h["group"])
+            rows.append({"model": key, "method": mt, "stratum": name, "n_images": len(h), "hit": mean,
+                         "ci95_low": lo, "ci95_high": hi, "prior_hit_same_images": float(prior.loc[h.patientId].mean()),
+                         "diff_vs_prior": dm, "diff_ci95_low": dlo, "diff_ci95_high": dhi})
+    return pd.DataFrame(rows)
