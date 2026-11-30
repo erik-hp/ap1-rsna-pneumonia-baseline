@@ -1,8 +1,31 @@
 # AP2: onde estão os pesos treinados
 
+**Link público:** https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights
+(Kaggle Dataset, licença CC BY-NC-SA 4.0, 700 MB, versão 2).
+
+| Pasta no dataset | Modelo | Sementes |
+| --- | --- | --- |
+| `resnet50_in1k_ft_cosine_llrd_main/` | ResNet50 FT | 42, 43, 44 |
+| `dinov2_vitb14_ft_cosine_llrd_main/` | DINOv2 FT | 42, 43, 44 |
+| `xrv_densenet121_chex_ft_cosine_llrd_main/` | XRV-CheXpert FT (BN reparada) | 42, 43, 44 |
+
+O dataset traz `SHA256SUMS.txt`. Os nove arquivos foram conferidos com
+`sha256sum -c` dentro de um kernel que montou o dataset publicado, e os do XRV
+batem com `xrv_weights_repair_report.json`. Cópias do `README.md` e do
+`SHA256SUMS.txt` do dataset estão em `results/ap2_finetune/public_weights/`.
+A página do dataset abre sem login (HTTP 200 numa requisição sem credenciais).
+O download dos arquivos pode pedir login no Kaggle (com qualquer conta).
+
 Todos os pesos são `state_dict` de `rsna_baseline.finetune.FineTuneClassifier`,
 um arquivo por semente (`weights_seed{42,43,44}.pt`). Para carregar, use
-`rsna_baseline.explain.load_finetuned(<arquitetura>, <arquivo>)`.
+`rsna_baseline.explain.load_finetuned(<arquitetura>, <arquivo>)`, com
+arquitetura `resnet50_in1k`, `dinov2_vitb14` ou `xrv_densenet121_chex`. Os
+scripts procuram `**/<config>/weights_seed<k>.pt`, então o dataset montado em
+`/kaggle/input` funciona sem mudar caminhos.
+
+## Origem (outputs privados de kernel)
+
+O dataset foi montado a partir destes outputs, que continuam privados:
 
 | Modelo | Onde (output de kernel Kaggle, usuário `erikholanda`) | Caminho dentro do output |
 | --- | --- | --- |
@@ -35,9 +58,7 @@ tolerância acima, mas não bit a bit.
 A causa foi corrigida em `run_finetune.py` (`compact_state_dict`: BN em
 fp32), então novas execuções já salvam pesos utilizáveis.
 
-## Pendência para o artigo
+## Sonda linear
 
-Os outputs de kernel são **privados**. O enunciado pede os pesos "disponibilizados
-por link". Falta publicar um link público (por exemplo, um Kaggle Dataset
-público criado a partir desses outputs, ou o Hugging Face) e citá-lo no
-README e no artigo.
+O dataset não traz pesos da sonda: a cabeça logística é refeita a partir das
+features com `train_probe` (determinística dada a semente e o weight decay).
