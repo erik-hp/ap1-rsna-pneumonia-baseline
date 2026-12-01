@@ -199,6 +199,44 @@ def predict_uint8(model, images: torch.Tensor, batch_size: int = 128, amp: bool 
     return predict(model, images, np.arange(len(images)), batch_size, amp)
 
 
+def sha256_file(path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def cached_scores(weights_path, compute, cache_dirs=(), write_dir=None, ids_hash: str = ""):
+    """Escores (val, teste) de um arquivo de pesos, com cache pela SHA-256 do arquivo.
+
+    Procura `<sha>.npz` em `cache_dirs` (por exemplo, a saída de kernels que fizeram
+    só a inferência dos mesmos pesos, em CPU, em paralelo); se não houver, chama
+    `compute()` e grava em `write_dir`. `ids_hash` amarra o cache à mesma ordem de
+    imagens (hash dos patientId de val+teste). Devolve (val, teste, origem)."""
+    key = sha256_file(weights_path)
+    for d in cache_dirs:
+        f = Path(d) / f"{key}.npz"
+        if f.exists():
+            z = np.load(f)
+            if str(z["ids_hash"]) == ids_hash:
+                return z["val"], z["test"], f"cache {f.parent.name}"
+    v, t = compute()
+    if write_dir is not None:
+        Path(write_dir).mkdir(parents=True, exist_ok=True)
+        np.savez(Path(write_dir) / f"{key}.npz", val=v, test=t, ids_hash=ids_hash,
+                 weights=str(weights_path))
+    return v, t, "inferência"
+
+
+def ids_digest(ids) -> str:
+    import hashlib
+
+    return hashlib.sha256("\n".join(map(str, ids)).encode()).hexdigest()
+
+
 def all_checks(sections: dict) -> pd.DataFrame:
     """{seção: DataFrame com coluna ok} -> uma linha por seção."""
     rows = []

@@ -72,3 +72,20 @@ def test_check_sha256(tmp_path):
 
 def test_fmt_ci_matches_docs_format():
     assert R.fmt_ci({"mean": 0.8918, "ci95_low": 0.8786, "ci95_high": 0.9028}) == "0,892 [0,879–0,903]"
+
+
+def test_cached_scores_roundtrip(tmp_path):
+    w = tmp_path / "w.pt"
+    w.write_bytes(b"pesos")
+    calls = []
+
+    def compute():
+        calls.append(1)
+        return np.array([0.1, 0.2]), np.array([0.3])
+
+    v, t, o = R.cached_scores(w, compute, (), tmp_path / "c", ids_hash="h")
+    assert o == "inferência" and len(calls) == 1
+    v2, t2, o2 = R.cached_scores(w, compute, (tmp_path / "c",), None, ids_hash="h")
+    assert o2.startswith("cache") and len(calls) == 1 and (v2 == v).all() and (t2 == t).all()
+    _, _, o3 = R.cached_scores(w, compute, (tmp_path / "c",), None, ids_hash="outra ordem")
+    assert o3 == "inferência" and len(calls) == 2

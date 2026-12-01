@@ -184,22 +184,47 @@ Mesma rotina de inferência do treino (`finetune.predict`: autocast fp16 na GPU)
 code(r"""
 from rsna_baseline.explain import load_finetuned, nonfinite_bn
 
+# Cache opcional de escores pela SHA-256 dos pesos (AP2_SCORE_CACHE: pastas separadas por ":").
+# Serve para dividir a inferência em várias sessões de CPU; o cache só é aceito para o
+# mesmo arquivo de pesos e a mesma ordem de imagens.
+SCORE_CACHE = [Path(p) for p in os.environ.get("AP2_SCORE_CACHE", "").split(":") if p]
+SCORE_CACHE += sorted({Path(p).parent for p in glob.glob("/kaggle/input/**/score_cache/*.npz", recursive=True)})
+IDS_HASH = R.ids_digest(va.patientId.tolist() + te.patientId.tolist())
+score_origin = []
+
+
+def scores_from_weights(arch, path, keep=False):
+    holder = {}
+
+    def compute():
+        m = load_finetuned(arch, path, DEV)
+        assert not nonfinite_bn(m), path
+        holder["m"] = m
+        return R.predict_uint8(m, img_va), R.predict_uint8(m, img_te)
+
+    t = time.time()
+    v, s, origin = R.cached_scores(path, compute, SCORE_CACHE, OUT / "score_cache", IDS_HASH)
+    score_origin.append({"pesos": str(Path(path).relative_to(Path(path).parents[1])), "origem": origin,
+                         "segundos": round(time.time() - t)})
+    m = holder.get("m")
+    if keep and m is None:
+        m = load_finetuned(arch, path, DEV)
+    elif not keep:
+        m = None
+    return v, s, m
+
+
 val_s, test_s, models42 = {}, {}, {}
 for key, (arch, config) in R.FT_MODELS.items():
     val_s[key], test_s[key] = {}, {}
     for seed in R.SEEDS:
-        t = time.time()
-        model = load_finetuned(arch, R.find_weights(WEIGHTS_ROOT, config, seed), DEV)
-        assert not nonfinite_bn(model), f"{config} seed {seed}: BN não finita (pesos antigos do XRV?)"
-        val_s[key][seed] = R.predict_uint8(model, img_va)
-        test_s[key][seed] = R.predict_uint8(model, img_te)
-        print(f"{config} seed {seed}: {time.time() - t:.0f}s")
+        val_s[key][seed], test_s[key][seed], m = scores_from_weights(
+            arch, R.find_weights(WEIGHTS_ROOT, config, seed), keep=(seed == 42))
         if seed == 42:
-            models42[key] = model
-        else:
-            del model
+            models42[key] = m
     pd.DataFrame({"patientId": te.patientId, "group": grp_te, "y_true": y_te,
                   **{f"y_score_seed{s}": test_s[key][s] for s in R.SEEDS}}).to_csv(OUT / f"pred_regen_{key}.csv", index=False)
+display(pd.DataFrame(score_origin))
 if DEV == "cuda":
     torch.cuda.empty_cache()
 """)
@@ -333,10 +358,8 @@ def ablation_weights(config, seeds):
 
 def infer(path, arch):
     if path not in infer_cache:
-        m = load_finetuned(arch, path, DEV)
-        assert not nonfinite_bn(m), path
-        infer_cache[path] = (R.predict_uint8(m, img_va), R.predict_uint8(m, img_te))
-        del m
+        v, t_, _ = scores_from_weights(arch, path)
+        infer_cache[path] = (v, t_)
         if DEV == "cuda":
             torch.cuda.empty_cache()
     return infer_cache[path]
@@ -382,6 +405,7 @@ cmp_abl_w = pd.DataFrame([{"pesos_publicados": c,
                            "ok": bool(abl_fid[(abl_fid.config == c) & abl_fid.corresponde].shape[0])}
                           for c in sorted(pub_sets)], columns=["pesos_publicados", "ok"])
 display(abl_fid.drop(columns="pesos").round(6))
+display(pd.DataFrame(score_origin))
 display(cmp_abl_w)
 print(f"ablações: {len(abl_summ)} configurações em {time.time() - t:.0f}s")
 
