@@ -24,7 +24,7 @@ blocos base64 das primeiras configurações se perderam. As saídas foram export
 
 ## Reprodução a partir dos pesos (AP2, Seção 7)
 
-`ap2-reproduce.py` (commit 3276bb3): executa `notebooks/ap2_reproducao_pesos.ipynb` com `nbconvert`, anexando a
+`ap2-reproduce.py` (versão 4, commit 3e9ccc6, CPU, com os outputs de `ap2-infer-shard0..4` anexados como cache de escores; versão 1, commit 3276bb3, em GPU): executa `notebooks/ap2_reproducao_pesos.ipynb` com `nbconvert`, anexando a
 competição e o dataset público `erikholanda/ap2-rsna-pneumonia-weights`; imprime a conferência e o notebook
 executado (tar.xz em base64) no log. 13 min numa T4. Ver `docs/ap2_reproducao.md`.
 
@@ -33,3 +33,7 @@ cosseno a 1e-5; `none` e `alt` a 1e-4; 3 sementes; `--save-weights`. As saídas 
 `ap2-abl-weights-export` (CPU), e os 12 `.pt` foram enviados ao dataset público
 `erikholanda/ap2-rsna-pneumonia-weights-ablation` por `ap2-abl-weights-upload`, pelo mesmo caminho de blobs do
 dataset principal.
+
+`ap2-infer-shard.py` (`ap2-infer-shard0` a `ap2-infer-shard4`, commit 3e9ccc6, CPU, ~3,4 h cada em paralelo): só a
+inferência de val + teste dos 21 arquivos de pesos, dividida em 5 fatias por `scripts/infer_scores.py`, gravando
+`score_cache/<sha256>.npz`. Usado quando não há cota de GPU.

@@ -32,7 +32,7 @@ o notebook executado e a conferência no log.
 | Limiar de Youden, métricas, média ± DP, IC 95% por paciente NIH | regenerado |
 | Diferenças pareadas entre modelos de ajuste fino | regenerado |
 | RF do TP1 e sondas lineares (linhas da tabela e lado "b" das diferenças) | lido de `results/` (exigem treino) |
-| Ablações | lido dos `predictions_test.csv` salvos, com métricas e IC recalculados; a configuração principal entra regenerada |
+| Ablações | regenerado dos pesos para cada variante publicada no dataset (conferido contra a execução salva); as execuções sem pesos são lidas dos `predictions_test.csv`, com métricas e IC recalculados; a configuração principal entra regenerada |
 | Grad-CAM: pointing game, energia e IoU nos 1.324 positivos | regenerado (semente 42) |
 | Figura de casos (`fig_casos_artigo.png`) | regenerada; a coluna "DINOv2 congelado" vem dos mapas salvos |
 | IG e rollout em todos os positivos, cascata de randomização, `fig_pointing.png`, `fig_randomizacao.png` | lido de `results/ap2_explain/` (2,1 h de GPU) |
@@ -48,34 +48,50 @@ notebook e em `validacao.csv`.
 
 ## Resultado da execução de referência
 
-Kernel privado `erikholanda/ap2-reproduce` (T4, commit 3276bb3, 12,9 min de
-notebook, 30/11/2026). O notebook executado, com todas as saídas, está em
-`notebooks/ap2_reproducao_pesos_executado.ipynb`; as tabelas e a conferência,
-em `results/ap2_reproducao/`.
+Kernel privado `erikholanda/ap2-reproduce`, versão 4 (commit 3e9ccc6,
+01/12/2026, CPU, 47,6 min de notebook). O notebook executado, com todas as
+saídas, está em `notebooks/ap2_reproducao_pesos_executado.ipynb`; as tabelas e
+a conferência, em `results/ap2_reproducao/`.
+
+**Como foi executado.** A cota semanal de GPU do Kaggle tinha acabado, e a
+inferência dos 21 arquivos de pesos numa única sessão de CPU passa do limite de
+12 h. A inferência (validação + teste) foi feita em 5 kernels de CPU em
+paralelo (`kaggle/ap2-infer-shard.py` → `scripts/infer_scores.py`), cada um
+gravando `score_cache/<SHA-256 dos pesos>.npz`. O notebook usa um escore do
+cache só quando a SHA-256 do arquivo de pesos e o hash da ordem das imagens
+batem; a tabela de origem fica nas Seções 3 e 6. Todo o resto (Grad-CAM, IG,
+rollout, bootstrap, DeLong, subgrupos, figuras) foi calculado na própria
+sessão, com os modelos carregados dos pesos. Numa GPU o notebook faz tudo sozinho
+em ~30 min, sem cache.
 
 | Conferência | Itens | Dentro da tolerância |
 | --- | --- | --- |
-| SHA-256 dos 9 pesos | 9 | 9 |
+| SHA-256 dos pesos (9 principais + 12 da ablação) | 21 | 21 |
 | Fidelidade dos escores (Spearman ≥ 0,99997 em todas as sementes) | 9 | 9 |
 | Tabela principal, ajuste fino (média e IC das 6 métricas) | 18 | 18 |
 | Diferenças pareadas da tabela principal | 44 | 44 |
-| Ablação: métricas recalculadas das predições salvas | 24 | 24 |
-| Ablação: diferenças pareadas (principal regenerada) | 24 | 24 |
+| Ablação: métricas regeneradas dos pesos (4 variantes × 6) | 24 | 24 |
+| Ablação: cada conjunto de pesos publicado corresponde à execução salva | 4 | 4 |
+| Ablação: diferenças pareadas | 24 | 24 |
 | Grad-CAM: acerto, energia e IoU nos 1.324 positivos, e referências | 13 | 13 |
 | Figura de casos: mapas regenerados x salvos | 7 | 7 |
+| DeLong pareado agrupado com Holm (Seção 7) | 15 | 15 |
+| Subgrupos: AUC e sensibilidade | 42 | 42 |
+| Erros típicos: Grad-CAM | 3 | 3 |
 
 O que isso mostra e o que não mostra:
 
 - AUC-ROC e AUC-PR regeneradas batem com as publicadas na 4ª casa (diferença
-  máxima 0,0004, no IC da AUC-PR do XRV). As tabelas de `docs/ap2_finetune.md`
-  saem idênticas com 3 casas.
-- As métricas de limiar variam até 0,0026 (sensibilidade do ResNet50), porque o
-  limiar de Youden recalculado com os pesos fp16 muda na 3ª casa (ex.: XRV
-  seed 43, 0,524 contra 0,509). A concordância da classe prevista fica entre
-  99,0% e 100%.
-- O Grad-CAM e os mapas da figura de casos são reproduzidos praticamente
-  exatos (diferença máxima de 3e-7 na localização; Spearman dos mapas 1,000).
-- As ablações e as linhas de RF e sondas não são regeneradas dos pesos, só
-  recalculadas das predições salvas. Isso confere a aritmética das tabelas, não
-  o treino. O mesmo vale para IG e rollout em todos os positivos e para a
-  cascata de randomização.
+  máxima 0,0004), no ajuste fino e nas 4 variantes da ablação.
+- As métricas de limiar variam até 0,008 (sensibilidade do ResNet50), porque o
+  limiar de Youden recalculado com pesos fp16 em fp32 na CPU muda um pouco
+  (ResNet50 seed 44: 0,393 contra 0,370). A concordância da classe prevista
+  fica entre 98,7% e 100%.
+- As 4 variantes da ablação agora são **regeneradas dos pesos** (Spearman
+  ≥ 0,999998 contra as execuções salvas). As execuções sem pesos publicados
+  (`selecao_lr/`, `execucao1_sem_pesos/`) continuam lidas das predições salvas,
+  marcadas na coluna `origem`.
+- O DeLong e os subgrupos saem com os mesmos p de Holm e as mesmas AUC na 4ª
+  casa.
+- Continuam lidos, sem regeneração: RF e sondas lineares, IG e rollout em todos
+  os positivos, cascata de randomização e os IC por bootstrap dos subgrupos.
