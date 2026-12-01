@@ -62,3 +62,10 @@ fp32), então novas execuções já salvam pesos utilizáveis.
 
 O dataset não traz pesos da sonda: a cabeça logística é refeita a partir das
 features com `train_probe` (determinística dada a semente e o weight decay).
+
+## Ablações (DINOv2)
+
+Os pesos das 4 variantes da ablação (constante e cosseno sem LLRD a 1e-5; aumento `none` e `alt`; 3 sementes
+cada) estão no dataset irmão https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights-ablation,
+com `SHA256SUMS.txt` (cópia em `results/ap2_ablation/SHA256SUMS.txt`). As métricas em `results/ap2_ablation/`
+vêm do mesmo processo que salvou esses pesos (ver `docs/ap2_ablation.md`).

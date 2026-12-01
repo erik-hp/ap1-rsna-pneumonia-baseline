@@ -27,3 +27,9 @@ blocos base64 das primeiras configurações se perderam. As saídas foram export
 `ap2-reproduce.py` (commit 3276bb3): executa `notebooks/ap2_reproducao_pesos.ipynb` com `nbconvert`, anexando a
 competição e o dataset público `erikholanda/ap2-rsna-pneumonia-weights`; imprime a conferência e o notebook
 executado (tar.xz em base64) no log. 13 min numa T4. Ver `docs/ap2_reproducao.md`.
+
+Rodadas finais da ablação, com pesos (`ap2-abl-dinov2-weights-sched.py` e `-aug.py`, commit c42755b): constante e
+cosseno a 1e-5; `none` e `alt` a 1e-4; 3 sementes; `--save-weights`. As saídas e os hashes foram exportados por
+`ap2-abl-weights-export` (CPU), e os 12 `.pt` foram enviados ao dataset público
+`erikholanda/ap2-rsna-pneumonia-weights-ablation` por `ap2-abl-weights-upload`, pelo mesmo caminho de blobs do
+dataset principal.

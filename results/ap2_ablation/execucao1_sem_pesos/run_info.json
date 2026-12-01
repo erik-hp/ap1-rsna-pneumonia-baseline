@@ -1,0 +1,13 @@
+{
+  "commit": "021d2c5419a2fbd501dc53bdcbae50c10033d433",
+  "total_seconds": 29473.170468568802,
+  "seconds_by_config": {
+    "constant_main": 8533.412456989288,
+    "cosine_main": 8283.445300579071,
+    "cosine_llrd_none": 6219.366660356522,
+    "cosine_llrd_alt": 6374.926186800003
+  },
+  "python": "3.13.16 (main, Oct  1 2026, 15:40:24) [GCC 13.3.0]",
+  "torch": "2.11.0+cu130",
+  "gpu": "Tesla T4"
+}
