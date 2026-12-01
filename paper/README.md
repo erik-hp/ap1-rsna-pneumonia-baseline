@@ -1,0 +1,22 @@
+# Artigo da AP2 (IEEEtran, modo conference)
+
+- Fonte: `ap2_artigo.tex`; figura: `figures/fig_casos.png` (recorte de
+  `results/ap2_explain/figures/fig_casos_artigo.png` sem a coluna do rollout).
+- Compilar: `pdflatex ap2_artigo.tex` duas vezes (TeX Live com `texlive-publishers`
+  e `texlive-lang-portuguese`). O PDF tem de ficar em 4 páginas.
+- Ablação preenchida com os valores finais do PR #18 (retreino com pesos salvos).
+- Fonte de cada número: `results/ap2_baselines`, `ap2_linear_probe`,
+  `ap2_finetune`, `ap2_ablation`, `ap2_stats`, `ap2_explain` e os docs
+  `docs/ap2_*.md`.
+
+## Versão SBC (`ap2_artigo_sbc.tex`)
+
+**Backup.** A entrega oficial é a versão IEEEtran (decisão do Erik em 2026-12-01, conforme o enunciado).
+
+- `sbc-template.sty` (SBC 2001/2005, Hübner e Bordini) está versionado em `paper/`.
+- Figura: `figures/fig_casos_3linhas.png` (só VP, FP e FN; VN e o caso do limiar
+  ficam em `results/ap2_explain/figures/fig_casos_artigo.png`).
+- Cortado em relação à versão IEEE (o material está nos `docs/ap2_*.md`): tabela de
+  DeLong (números passaram ao texto), tabela estratificada (texto), parâmetros
+  treináveis e tempo, detalhes de entrada/LLRD/aumento, rollout, OR da regressão
+  de FN, 10 referências (ficaram 13, todas revisadas por pares).
