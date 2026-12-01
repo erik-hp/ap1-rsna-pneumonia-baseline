@@ -11,9 +11,7 @@
 
 ## Versão SBC (`ap2_artigo_sbc.tex`)
 
-Pedido do Erik em 2026-11-30: template SBC, até 4 páginas. **Conflito:** a Seção 8
-do enunciado exige IEEEtran (modo conference) e cobra 1,0 ponto por desrespeitar o
-template; confirmar com o professor qual vale. As duas versões compilam em 4 páginas.
+**Backup.** A entrega oficial é a versão IEEEtran (decisão do Erik em 2026-12-01, conforme o enunciado).
 
 - `sbc-template.sty` (SBC 2001/2005, Hübner e Bordini) está versionado em `paper/`.
 - Figura: `figures/fig_casos_3linhas.png` (só VP, FP e FN; VN e o caso do limiar
