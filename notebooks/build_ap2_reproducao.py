@@ -636,7 +636,7 @@ if RUN_EXPLAIN:
     xe = (img_te[ie].float() / 255).unsqueeze(1).to(DEV)
     labels_all = pd.read_csv(DATA_DIR / "stage_2_train_labels.csv")
     saved_e = np.load(STATS / "maps_erros.npz", allow_pickle=True)
-    new_e = {"images": img_te[ie].numpy(), "patientId": cases_e.patientId.to_numpy().astype(str),
+    new_e = {"images": img_te[ie].cpu().numpy(), "patientId": cases_e.patientId.to_numpy().astype(str),
              "categoria": cases_e.categoria.to_numpy().astype(str), "celula": cases_e.celula.to_numpy().astype(str)}
     for i, p in enumerate(cases_e.patientId):
         b = labels_all[(labels_all.patientId == p) & (labels_all.Target == 1)]
