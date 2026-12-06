@@ -1,14 +1,56 @@
-# TP1 — RSNA 2018 Pneumonia Detection Baseline
+# RSNA 2018 Pneumonia — TP1 (baseline clássico) e TP2/AP2 (transferência, aumento de dados e explicabilidade)
 
-Baseline clássico para o **RSNA 2018 Pneumonia Detection Challenge**, desenvolvido pela **Equipe E1** na disciplina **Tópicos Especiais em Sistemas de Informação**, do curso de Sistemas de Informação.
-
-O objetivo do trabalho é construir, avaliar e documentar um piso de desempenho reproduzível para análise de radiografias de tórax usando exclusivamente **visão computacional clássica, características hand-crafted e modelos tradicionais de aprendizado de máquina**, sem redes neurais profundas ou extratores profundos pré-treinados.
+Repositório da **Equipe E1** na disciplina **Tópicos Especiais em Sistemas de Informação** (Sistemas de Informação).
 
 **Repositório:** https://github.com/erik-hp/ap1-rsna-pneumonia-baseline
 
-> **AP2 (TP2):** pesos treinados em https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights
-> (`docs/ap2_pesos.md`). O notebook `notebooks/ap2_reproducao_pesos.ipynb` regenera as tabelas e figuras do
-> artigo a partir desses pesos, sem retreinar, e confere cada número com `results/` (`docs/ap2_reproducao.md`).
+- **AP2 (TP2), entrega atual:** modelos pré-treinados (ResNet50, DINOv2 ViT-B/14, DenseNet121 do TorchXRayVision) treinados no **treino oficial completo** (26.684 imagens) e avaliados numa partição fixa por paciente NIH. Artigo em `paper/ap2_artigo.tex`/`.pdf`. Como reproduzir: seção [AP2: como reproduzir](#ap2-como-reproduzir) logo abaixo.
+- **TP1:** baseline clássico (HOG/LBP/GLCM + modelos do scikit-learn). Tudo a partir de [Equipe e divisão de trabalho](#equipe-e-divisão-de-trabalho) descreve o TP1, incluindo a amostra de 500 pacientes, que **não** é usada na AP2.
+
+## AP2: como reproduzir
+
+### Dados e credenciais
+
+- Dados: treino da competição Kaggle `rsna-pneumonia-detection-challenge` (`stage_2_train_labels.csv` e `stage_2_train_images/`, 26.684 DICOMs, nenhum excluído). É preciso conta no Kaggle e **aceitar as regras da competição** na página dela; sem isso o download e o *Add Input* falham.
+- Nos notebooks do Kaggle basta anexar a competição como input. Para baixar localmente: criar um token em *Kaggle → Settings → API → Create New Token*, salvar como `~/.kaggle/kaggle.json` (`chmod 600`), e rodar `kaggle competitions download -c rsna-pneumonia-detection-challenge` (pacote `kaggle`, fora dos requirements).
+- Partição fixa: `splits/rsna_patient_split_seed42.csv` (SHA-256 `16f9bdd5…`, gerada por `scripts/make_patient_split.py`, semente 42). Detalhes em `docs/ap2_particao_e_baselines.md`.
+- Pesos treinados (públicos): https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights (ajuste fino, 3 modelos × 3 sementes) e https://www.kaggle.com/datasets/erikholanda/ap2-rsna-pneumonia-weights-ablation (variantes da ablação). Ver `docs/ap2_pesos.md`.
+
+### Ambiente
+
+```bash
+python3.11 -m venv .venv && source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt -r requirements-dl.txt   # torch 2.15.0 do PyPI; para CPU leve: --index-url https://download.pytorch.org/whl/cpu
+pip install -e .
+pytest -q        # 78 testes passam (~3 min em CPU)
+```
+
+Sem `requirements-dl.txt` só os testes do TP1 rodam (38 passam e 4 arquivos da AP2 são pulados). Conferido em clone limpo com Python 3.11 em 06/12/2026. As execuções do artigo foram feitas em kernels do Kaggle (GPU T4, Python 3.13.16, torch 2.11.0+cu130 da imagem do Kaggle, timm 1.0.31, torchxrayvision 1.5.7); as versões efetivas ficam em `results/*/run_info.json`.
+
+### Caminho curto: regenerar as tabelas e figuras a partir dos pesos (sem retreinar)
+
+`notebooks/ap2_reproducao_pesos.ipynb`, no Kaggle: *File → Import Notebook*; *Add Input* com a competição, `erikholanda/ap2-rsna-pneumonia-weights` e (para a ablação) `erikholanda/ap2-rsna-pneumonia-weights-ablation`; GPU T4; Internet ligada; *Run All* (~25 min). Ele clona este repositório, roda a inferência dos pesos, recalcula métricas, IC, diferenças pareadas, ablação, Grad-CAM e a figura de casos, e confere cada número com `results/` (execução de referência: 224/224 conferências dentro da tolerância, `results/ap2_reproducao/validacao.csv`). Fora do Kaggle: `AP2_DATA_DIR`, `AP2_WEIGHTS_DIR` e `AP2_ABL_WEIGHTS_DIR`. Detalhes e o que é lido em vez de regenerado: `docs/ap2_reproducao.md`.
+
+Sem dados nem GPU, a estatística da Seção 7 sai das predições versionadas: `python scripts/run_stats.py --out results/ap2_stats` (~10 min em CPU; reproduz `results/ap2_stats/` exatamente).
+
+### Caminho completo: retreinar tudo
+
+Cada etapa tem um kernel em `kaggle/` (índice com commit, tempo e saída em `kaggle/README.md`). Os kernels clonam o repositório num commit fixo; os três com `COMMIT = "__COMMIT__"` precisam que esse valor seja trocado pelo commit desejado (o usado em cada um está no índice). Todas as execuções usam as sementes 42, 43 e 44. Os kernels de explicabilidade e de inferência leem os pesos dos outputs de outros kernels (`kernelDataSources`, privados nesta conta): numa conta nova, anexe os seus próprios outputs da etapa 3 ou o dataset público de pesos.
+
+| Etapa | Comando (ou kernel) | Hardware e tempo | Saída | Documentação |
+| --- | --- | --- | --- | --- |
+| 1. Baselines do TP1 no treino completo | `python scripts/extract_features.py --raw <dados> --out data/processed_full --sampling all --skip-regions --jobs -1` e depois `python scripts/run_holdout_baselines.py --features data/processed_full/features_all.csv --split splits/rsna_patient_split_seed42.csv --output-dir results/ap2_baselines` | CPU; extração ~0,05 s/imagem por núcleo (~25 min em 1 núcleo); baselines: 21 min com 4 núcleos (conferido em 06/12/2026: `summary_test.csv` e `predictions.csv` idênticos aos versionados) | `results/ap2_baselines/` | `docs/ap2_particao_e_baselines.md` |
+| 2. Sonda linear (congelado) | kernel `ap2-linear-probe-rsna` (`scripts/run_linear_probe.py`) | T4, 12 min | `results/ap2_linear_probe/` | `docs/ap2_linear_probe.md` |
+| 3. Ajuste fino | kernels `ap2-ft-resnet50`, `ap2-ft-dinov2`, `ap2-ft-xrv-chex-lr2` (`scripts/run_finetune.py --save-weights`) | T4; 33, 93 e 35 min (3 sementes); os pesos do XRV publicados passam antes por `ap2-xrv-weights-repaired` (CPU) | `results/ap2_finetune/` + pesos | `docs/ap2_finetune.md`, `docs/ap2_pesos.md` |
+| 4. Ablações (DINOv2) | kernels `ap2-abl-dinov2`, `ap2-abl-dinov2-weights-sched`, `ap2-abl-dinov2-weights-aug` | T4; 8,2 h (`ap2-abl-dinov2`, sem pesos), 3,6 h e 3,4 h (com pesos) | `results/ap2_ablation/` | `docs/ap2_ablation.md` |
+| 5. Explicabilidade | kernels `ap2-explain`, `ap2-explain-xrv`, `ap2-explain-igblur`, `ap2-ig-convergence`; depois `scripts/merge_explain.py` e `scripts/plot_explanations.py` | T4, 2,1 h no principal | `results/ap2_explain/` | `docs/ap2_explicabilidade.md` |
+| 6. Estatística da Seção 7 | `scripts/build_test_metadata.py`, `scripts/run_stats.py`, `scripts/plot_stats.py` | CPU, ~10 min | `results/ap2_stats/` | `docs/ap2_estatistica.md` |
+| 7. Reprodução a partir dos pesos | notebook acima (kernel `ap2-reproduce`) | T4 ~25 min | `results/ap2_reproducao/` | `docs/ap2_reproducao.md` |
+
+A grade visual de aumentos está em `docs/figures/ap2_augmentation_grid.png` (`scripts/make_augmentation_grid.py`).
+
+**Artefatos que não estão neste repositório**, e como obtê-los: os DICOMs (competição); os pesos (datasets públicos acima); `features_all.csv` do TP1 no treino completo (82 MB, regenerado pela etapa 1); as features congeladas `.npy` da sonda (regeneradas pela etapa 2 em 12 min; a sonda não tem pesos publicados porque a cabeça é refeita deterministicamente a partir delas por `train_probe`). Todo o resto (predições, bootstrap, métricas por semente, mapas e figuras) está em `results/`.
 
 ## Equipe e divisão de trabalho
 
@@ -32,6 +74,8 @@ Neste baseline, o problema foi tratado em duas etapas complementares:
 A classificação global não substitui a avaliação de localização; por isso o projeto também calcula métricas de detecção.
 
 ## Restrições metodológicas do trabalho
+
+> Restrições do **TP1**. A AP2 usa redes pré-treinadas por exigência do próprio enunciado da AP2.
 
 Este projeto respeita as restrições centrais do TP1:
 
@@ -99,6 +143,8 @@ stage_2_train_labels.csv
 Também é possível baixar manualmente os arquivos pela página da competição e organizá-los conforme a estrutura acima.
 
 ## Amostra científica usada nos resultados finais
+
+> **Somente TP1.** A AP2 usa o treino oficial completo (26.684 imagens), sem amostragem.
 
 Embora o script aceite outros tamanhos de amostra, **os resultados finais registrados no notebook de modelagem foram produzidos com 500 pacientes**.
 
@@ -450,6 +496,8 @@ O resultado evidencia que o baseline clássico consegue extrair sinal para class
 Essas limitações devem ser discutidas no artigo e na análise qualitativa de erro.
 
 ## Como reproduzir localmente
+
+> Passos do **TP1**. Para a AP2, ver [AP2: como reproduzir](#ap2-como-reproduzir).
 
 Recomendado: **Python 3.11**.
 

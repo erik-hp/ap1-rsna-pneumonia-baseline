@@ -77,7 +77,7 @@ em AUC-ROC:
 
 ## Suposições a defender no artigo
 
-- **F3 Modelo médico.** `densenet121-res224-chex` do TorchXRayVision 1.5.7, treinado só no CheXpert (Stanford). Os pesos `-all`, `-nih`, `-rsna`, `-mimic_*`, `-pc`/PadChest e RAD-DINO foram descartados porque incluem o NIH ChestX-ray14, de onde vêm as imagens do RSNA. O código recusa esses pesos. Ponto fraco: não verificamos sobreposição de pacientes entre CheXpert e NIH, só a origem institucional.
+- **F3 Modelo médico.** `densenet121-res224-chex` do TorchXRayVision 1.5.7, treinado só no CheXpert (Stanford). Os pesos `-all`, `-nih`, `-rsna` e o RAD-DINO foram descartados porque incluem o NIH ChestX-ray14, de onde vêm as imagens do RSNA. Os de MIMIC (`-mimic_ch`, `-mimic_nb`) e PadChest (`-pc`) não incluem o NIH (ver a docstring de `torchxrayvision.models`); também não foram usados, porque o modelo médico foi fixado no CheXpert antes de qualquer avaliação. O código recusa todos eles e diz o motivo. Ponto fraco: não verificamos sobreposição de pacientes entre CheXpert e NIH, só a origem institucional.
 - **F2 Entrada do XRV.** O XRV espera [-1024, 1024] e 1 canal. Usamos a imagem já normalizada por percentis 1/99 e aplicamos `x*2048-1024`. O XRV original escala os 8 bits brutos, sem percentis. A diferença é pequena, mas existe.
 - **F10 Grade de LR pequena (2 valores).** É a forma barata de escolher a taxa só na validação. Uma grade de 2 pontos pode cair na borda, como aconteceu no weight decay do probe; `grid.json` registra a curva por época para checar isso.
 - **8 épocas.** Escolha de orçamento, não de convergência. Se a melhor época for a última na maioria das execuções, o orçamento é curto e isso precisa ser dito.

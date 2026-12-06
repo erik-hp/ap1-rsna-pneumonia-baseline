@@ -1,6 +1,20 @@
-# Dependências extras do linear probe / ajuste fino (AP2), além de requirements.txt.
-# Versões usadas nos testes locais (CPU). No Kaggle, as versões efetivas de
-# torch e timm são gravadas em results/.../extraction.json de cada backbone.
+# Dependências da AP2 (sonda linear, ajuste fino, explicabilidade, estatística e
+# notebook de reprodução), além de requirements.txt:
+#   pip install -r requirements.txt -r requirements-dl.txt && pip install -e .
+#
+# Versões abaixo: as testadas em CPU (Python 3.11, `pytest -q` e scripts/run_stats.py,
+# que regenera results/ap2_stats/ idêntico). Os resultados do artigo foram produzidos
+# nos kernels do Kaggle com Python 3.13.16, torch 2.11.0+cu130 (já instalado na
+# imagem do Kaggle; não reinstale lá), timm 1.0.31 e torchxrayvision 1.5.7; as
+# versões efetivas de cada execução estão em results/*/run_info.json e
+# results/ap2_linear_probe/*/extraction.json.
+# CPU: pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
 torch==2.15.0
 torchvision==0.29.2
 timm==1.0.31
+torchxrayvision==1.5.7
+statsmodels==0.15.0
+scipy==1.17.1
+nbformat==5.10.4
+nbconvert==7.16.6
+ipykernel==7.1.0

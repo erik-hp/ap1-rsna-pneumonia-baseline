@@ -18,20 +18,21 @@
 
 \begin{document}
 
-\title{Transferência de aprendizado, aumento de dados e explicabilidade na classificação de pneumonia em radiografias de tórax}
+\title{Pré-treino, ajuste fino e atalhos de incidência na classificação de pneumonia em radiografias de tórax (RSNA 2018)}
 
 \author{\IEEEauthorblockN{Erik Holanda Pires, Ruan Pablo Saraiva Ripardo e Natanael Douglas Alves Feijão}
 \IEEEauthorblockA{Equipe E1 --- Tópicos Especiais em Sistemas de Informação --- Trabalho Prático 2}}
 
 \maketitle
 
+\renewcommand{\abstractname}{Abstract}
 \begin{abstract}
-Este trabalho mede quanto modelos pré-treinados superam o baseline clássico (HOG+LBP com floresta aleatória) na classificação por imagem do RSNA Pneumonia Detection Challenge 2018. Foram comparados uma CNN supervisionada (ResNet50/ImageNet), um ViT auto-supervisionado (DINOv2 ViT-B/14) e uma DenseNet121 pré-treinada em radiografias (TorchXRayVision/CheXpert), como extratores congelados e com ajuste fino, em uma partição fixa agrupada pelo paciente real do NIH ChestX-ray14 (26.684 imagens, 11.452 pacientes). Com três sementes, bootstrap de pacientes e DeLong agrupado com Holm, o DINOv2 com ajuste fino atinge AUC-ROC de 0,892 [0,879; 0,903], contra 0,810 do baseline. O ajuste fino acrescenta cerca de 0,034 nas duas famílias; a vantagem do ViT sobre a CNN (+0,010) concentra-se nas opacidades pequenas; o pré-treino médico não supera o geral com o orçamento usado. A incidência AP/PA, sozinha, gera AUC de 0,716 e faz o limiar único operar como um prior. Entre os métodos de explicabilidade, apenas o Grad-CAM passa no teste de randomização, e ele não localiza melhor que um mapa a priori.
+We measure how much pretrained models improve on the classical baseline (HOG+LBP, random forest) for image-level classification in the RSNA Pneumonia Detection Challenge 2018. ResNet50 (ImageNet), DINOv2 ViT-B/14 and a DenseNet121 pretrained on chest radiographs (CheXpert) were evaluated frozen and fine-tuned on a fixed split grouped by NIH patient (26,684 images, 11,452 patients), with three seeds, patient bootstrap and clustered DeLong tests with Holm correction. Fine-tuned DINOv2 reaches an AUC-ROC of 0.892 [0.879, 0.903], against 0.810 for the baseline; fine-tuning adds 0.035--0.036 in both families; the ViT gain over the CNN (+0.010) comes from small opacities; medical pretraining does not beat general pretraining. The AP/PA view alone yields an AUC of 0.716. Only Grad-CAM passes the randomization test, and it does not localize better than an a priori map.
 \end{abstract}
 
 \section{Introdução}
 
-A detecção de opacidades compatíveis com pneumonia em radiografias de tórax foi objeto do desafio RSNA 2018 \cite{shih2019}, cujas imagens vêm do NIH ChestX-ray14 \cite{wang2017}. No TP1, o melhor pipeline clássico (HOG e LBP com floresta aleatória) estabeleceu o piso de desempenho; as críticas recebidas foram o redimensionamento que apaga detalhes finos e a falta de figuras com rótulo e predição lado a lado. Este trabalho adota a tarefa de \emph{classificação por imagem} (rótulo \texttt{Target}); a detecção de caixas não é avaliada. A escolha é declarada porque determina o caso de avaliação (Seção~\ref{sec:dados}).
+A detecção de opacidades compatíveis com pneumonia em radiografias de tórax foi objeto do desafio RSNA 2018 \cite{shih2019}, cujas imagens vêm do NIH ChestX-ray14 \cite{wang2017}. No TP1, o melhor pipeline clássico (HOG e LBP com floresta aleatória) estabeleceu o piso de desempenho; as críticas recebidas foram o redimensionamento que apaga detalhes finos e a falta de figuras com rótulo e predição lado a lado. Aqui o custo da resolução (224~px) é medido por tamanho de lesão, e as figuras trazem as caixas ao lado dos mapas. Este trabalho adota a tarefa de \emph{classificação por imagem} (rótulo \texttt{Target}); a detecção de caixas não é avaliada.
 
 O desenho segue Menegola et al.~\cite{menegola2017}, que isolam fatores de transferência (origem do pré-treino, ajuste fino, profundidade) e medem o efeito de cada um, mas acrescenta dispersão entre sementes e testes pareados, que lá faltam. As perguntas de pesquisa são:
 \begin{enumerate}
@@ -42,15 +43,15 @@ O desenho segue Menegola et al.~\cite{menegola2017}, que isolam fatores de trans
 \item[P5] Os mapas de explicabilidade são confiáveis, localizam a lesão e revelam atalhos?
 \end{enumerate}
 
-\textbf{Trabalhos relacionados.} Raghu et al.~\cite{raghu2019} questionaram o ganho do pré-treino em ImageNet para imagens médicas. O DINOv2~\cite{oquab2024}, auto-supervisionado, e sua versão para radiografias, o RAD-DINO~\cite{perezgarcia2025}, oferecem representações genéricas fortes, e o TorchXRayVision~\cite{cohen2022} publica CNNs treinadas em bases de tórax como o CheXpert~\cite{irvin2019}. Zech et al.~\cite{zech2018} e DeGrave et al.~\cite{degrave2021} mostraram que modelos de radiografia exploram atalhos institucionais e de aquisição, o que motiva a análise de atalhos deste trabalho.
+\textbf{Trabalhos relacionados.} Raghu et al.~\cite{raghu2019} questionaram o ganho do pré-treino em ImageNet para imagens médicas. O DINOv2~\cite{oquab2024}, auto-supervisionado, e sua versão para radiografias, o RAD-DINO~\cite{perezgarcia2025}, oferecem representações genéricas fortes, e o TorchXRayVision~\cite{cohen2022} publica CNNs treinadas em bases de tórax como o CheXpert~\cite{irvin2019}. Zech et al.~\cite{zech2018} e DeGrave et al.~\cite{degrave2021} mostraram que modelos de radiografia exploram atalhos institucionais e de aquisição.
 
 \section{Dados e métodos}\label{sec:dados}
 
 \textbf{Dados e caso de avaliação.} Foi usado o treino oficial completo do RSNA 2018 (26.684 imagens DICOM, uma por exame), sem exclusões. O teste oficial não tem rótulos públicos, e a submissão tardia no Kaggle pontua mAP de detecção, não classificação. Por isso, a avaliação usa uma partição por paciente do treino completo, fixa e publicada no repositório (SHA-256 \texttt{16f9bdd5\ldots}). No RSNA, o \texttt{patientId} identifica a imagem, não o paciente. Pelo mapeamento oficial RSNA--NIH, as imagens pertencem a 11.452 pacientes reais; agrupar por \texttt{patientId} deixaria 70\% das imagens de teste com o mesmo paciente no treino. A partição usa \texttt{StratifiedGroupKFold} agrupado pelo paciente NIH e estratificado pela classe detalhada: treino com 7.932 pacientes e 18.303 imagens, validação com 1.168 e 2.744, teste com 2.352 e 5.637 (prevalência 0,235). Hiperparâmetros, época e limiar são escolhidos só na validação.
 
-\textbf{Entrada.} Cada DICOM (1024~px) é normalizado pelos percentis 1 e 99, reduzido a 224$\times$224 por interpolação de área, replicado em três canais e padronizado com a média e o desvio do pré-treino. A resolução foi fixada por custo e é a mesma para todos os modelos; no DINOv2, o patch de 14~px a 224 corresponde a cerca de 64~px da imagem original, e as codificações de posição são interpoladas de 37$\times$37 para 16$\times$16. Seu custo é medido por tamanho de lesão (Seção~\ref{sec:estrat}).
+\textbf{Entrada.} Cada DICOM (1024~px) é normalizado pelos percentis 1 e 99, reduzido a 224$\times$224 por interpolação de área, replicado em três canais e padronizado com a média e o desvio do pré-treino. A resolução foi fixada por custo e é a mesma para todos os modelos; no DINOv2, o patch de 14~px a 224 corresponde a cerca de 64~px da imagem original, e as codificações de posição são interpoladas de 37$\times$37 para 16$\times$16.
 
-\textbf{Modelos.} ResNet50 supervisionada em ImageNet-1k~\cite{he2016} (\texttt{resnet50.tv\_in1k}); DINOv2 ViT-B/14~\cite{oquab2024,dosovitskiy2021} (\texttt{lvd142m}), que cobre as famílias ViT e DINO; e DenseNet121 do TorchXRayVision treinada só no CheXpert~\cite{cohen2022,irvin2019}, com entrada de um canal em $[-1024, 1024]$. Pesos que incluem o ChestX-ray14 (\texttt{-all}, \texttt{-nih}, \texttt{-rsna}, PadChest, MIMIC e RAD-DINO~\cite{perezgarcia2025}) foram descartados por risco de vazamento, e o código os recusa. No regime \emph{congelado}, treina-se apenas uma camada linear (AdamW, perda BCE com \texttt{pos\_weight}) sobre o vetor de \emph{pooling} global (ResNet50, 2.048-d) ou [CLS; média dos patches] (DINOv2, 1.536-d), com \emph{weight decay} escolhido na validação.
+\textbf{Modelos.} ResNet50 supervisionada em ImageNet-1k~\cite{he2016} (\texttt{resnet50.tv\_in1k}); DINOv2 ViT-B/14~\cite{oquab2024,dosovitskiy2021} (\texttt{lvd142m}), que cobre as famílias ViT e DINO; e DenseNet121 do TorchXRayVision treinada só no CheXpert~\cite{cohen2022,irvin2019}, com entrada de um canal em $[-1024, 1024]$. Pesos que incluem o ChestX-ray14 (\texttt{-all}, \texttt{-nih}, \texttt{-rsna} e RAD-DINO~\cite{perezgarcia2025}) foram descartados por vazamento; os de PadChest e MIMIC não o incluem, mas o modelo médico foi fixado no CheXpert antes de qualquer avaliação. O código recusa os demais. No regime \emph{congelado}, treina-se apenas uma camada linear (AdamW, perda BCE com \texttt{pos\_weight}) sobre o vetor de \emph{pooling} global (ResNet50, 2.048-d) ou [CLS; média dos patches] (DINOv2, 1.536-d), com \emph{weight decay} escolhido na validação.
 
 \textbf{Ajuste fino.} Todos os modelos usam o mesmo orçamento: 8 épocas, lote 64, AdamW~\cite{loshchilov2019} com \emph{weight decay} 0,05, \emph{warmup} linear de uma época seguido de decaimento cosseno~\cite{loshchilov2017}, decaimento da taxa por camada (LLRD) 0,75, BCE com \texttt{pos\_weight}$=$neg/pos, precisão mista e GPU T4. A taxa da cabeça é escolhida em uma grade de dois valores pela AUC-PR de validação (semente 42) e reusada nas sementes 43 e 44; o \emph{checkpoint} é a época de maior AUC-PR de validação, e o limiar é o de Youden na validação. O aumento principal é geométrico e fotométrico leve (rotação $\pm$10°, escala 0,9--1,1, translação $\pm$6\%, gama, contraste e brilho $\pm$10\%): simula variações de posicionamento e exposição sem retirar a periferia do pulmão e sem espelhamento, que poria o coração à direita. Serve à regularização; o desbalanceamento é tratado na perda.
 
@@ -110,35 +111,35 @@ DINO FT $-$ RF (TP1) & +0,083 \ci{0,071}{0,095} & $<10^{-11}$ & $<10^{-7}$ \\
 
 \section{Resultados e discussão}
 
-\textbf{P1: pré-treino e ajuste fino.} Todos os modelos profundos superam o baseline do TP1 (Tabela~\ref{tab:main}); até a ResNet50 congelada ganha +0,037 de AUC-ROC (DeLong--Holm $p<10^{-11}$), e o DINOv2 com ajuste fino ganha +0,083 de AUC-ROC e +0,18 de AUC-PR. O ajuste fino acrescenta praticamente o mesmo nas duas famílias (+0,035 e +0,036; Tabela~\ref{tab:delong}), logo o classificador linear sobre representações congeladas não basta. O desvio entre sementes ($\le$0,004) é pequeno diante do IC ($\approx\pm$0,013): a incerteza dominante é a amostra de pacientes.
+\textbf{P1: pré-treino e ajuste fino.} Todos os modelos profundos superam o baseline do TP1 (Tabela~\ref{tab:main}); até a ResNet50 congelada ganha +0,036 de AUC-ROC (+0,037 no escore médio; DeLong--Holm $p<10^{-11}$), e o DINOv2 com ajuste fino ganha +0,083 de AUC-ROC e +0,18 de AUC-PR. O ajuste fino acrescenta praticamente o mesmo nas duas famílias (+0,035 e +0,036; Tabela~\ref{tab:delong}), logo o classificador linear sobre representações congeladas não basta. O desvio entre sementes ($\le$0,004) é menor que o IC ($\approx\pm$0,013): domina a amostra de pacientes.
 
 \textbf{P2: CNN supervisionada contra ViT auto-supervisionado.} O DINOv2 supera a ResNet50 nos dois regimes, com efeito pequeno (+0,011 congelado, +0,010 com ajuste fino) e significativo em todas as sementes. A comparação não separa arquitetura de tipo de pré-treino, logo não sustenta conclusões sobre ``CNN contra ViT'' isoladamente.
 
-\textbf{P3: pré-treino geral contra médico.} O XRV-CheXpert fica abaixo do DINOv2 (+0,019 a favor deste, robusto) e da ResNet50 (+0,009), mas a segunda diferença só é significativa com o escore médio: com a pior semente isolada, $p_\text{Holm}=0{,}14$. O XRV também precisou de uma grade de taxa estendida, cuja escolha (3e-3) ficou na borda e ainda melhorava na validação. A conclusão defensável é que, com este orçamento, o pré-treino médico não supera o geral, e não que ele seja inferior.
+\textbf{P3: pré-treino geral contra médico.} O XRV-CheXpert fica abaixo do DINOv2 (+0,019 a favor deste, robusto) e da ResNet50 (+0,009), mas a segunda diferença só é significativa com o escore médio: com a pior semente isolada, $p_\text{Holm}=0{,}14$. A taxa do XRV (3e-3) ficou na borda de uma grade já estendida. A conclusão defensável é que, com este orçamento, o pré-treino médico não supera o geral, e não que ele seja inferior.
 
 \begin{table}[t]
 \centering
-\caption{Ablações sobre o DINOv2 com ajuste fino (3 sementes). $\Delta$: diferença pareada de AUC-ROC contra a configuração principal (cosseno+LLRD, aumento principal), IC por bootstrap de pacientes. A taxa das variantes sem LLRD foi escolhida na validação em \{1e-5, 3e-5, 1e-4\}. Uma reexecução idêntica varia 0,005 de AUC (não determinismo da GPU).}
+\caption{Ablações sobre o DINOv2 com ajuste fino (média $\pm$ desvio-padrão entre 3 sementes; IC das AUCs no repositório). $\Delta$: diferença pareada de AUC-ROC contra a configuração principal (cosseno+LLRD, aumento principal), IC por bootstrap de pacientes. A taxa das variantes sem LLRD foi escolhida na validação em \{1e-5, 3e-5, 1e-4\}. Uma reexecução idêntica varia 0,005 de AUC (não determinismo da GPU).}
 \label{tab:abl}
 \footnotesize
 \setlength{\tabcolsep}{2pt}
 \begin{tabular}{lcc}
 \toprule
-Variante (LR) & AUC-ROC [IC 95\%] & $\Delta$ [IC 95\%] \\
+Variante (LR) & AUC-ROC $\pm$ DP & $\Delta$ [IC 95\%] \\
 \midrule
 \multicolumn{3}{l}{\emph{Estratégia} (aumento principal)} \\
-constante (1e-5) & 0,884 \ci{0,870}{0,895} & $-$0,008 \ci{$-$0,011}{$-$0,005} \\
-cosseno (1e-5) & 0,889 \ci{0,875}{0,900} & $-$0,003 \ci{$-$0,005}{$-$0,001} \\
-cosseno+LLRD (1e-4) & 0,892 \ci{0,879}{0,903} & --- \\
+constante (1e-5) & 0,884 $\pm$ 0,001 & $-$0,008 \ci{$-$0,011}{$-$0,005} \\
+cosseno (1e-5) & 0,889 $\pm$ 0,002 & $-$0,003 \ci{$-$0,005}{$-$0,001} \\
+cosseno+LLRD (1e-4) & 0,892 $\pm$ 0,001 & --- \\
 \midrule
 \multicolumn{3}{l}{\emph{Aumento} (cosseno+LLRD, 1e-4)} \\
-nenhum & 0,881 \ci{0,867}{0,892} & $-$0,011 \ci{$-$0,015}{$-$0,008} \\
-alternativo & 0,891 \ci{0,877}{0,902} & $-$0,001 \ci{$-$0,004}{0,001} \\
+nenhum & 0,881 $\pm$ 0,003 & $-$0,011 \ci{$-$0,015}{$-$0,008} \\
+alternativo & 0,891 $\pm$ $<$0,001 & $-$0,001 \ci{$-$0,004}{0,001} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{P4: ablações.} Com a taxa escolhida na validação para cada variante, as estratégias ficam próximas (Tabela~\ref{tab:abl}): o agendador acrescenta +0,005 \ci{0,003}{0,008} e o LLRD +0,003 \ci{0,001}{0,005}, efeitos do tamanho da variação entre reexecuções idênticas (0,005); só o efeito combinado (LLRD contra taxa constante, +0,008 \ci{0,005}{0,011}) é robusto. O fator dominante é a taxa: a taxa constante a 3e-5 cai para 0,841 ($-$0,042 contra 1e-5), e a taxa de 1e-5 ainda está na borda da grade. O aumento de dados tem efeito claro, +0,011 \ci{0,008}{0,015} de AUC-ROC e +0,023 de AUC-PR: sem ele, a perda de treino cai a 0,18 e a validação atinge o pico nas épocas 2--4. As duas políticas empatam (+0,001 \ci{$-$0,001}{0,004}), e a principal se justifica por ser menos destrutiva.
+\textbf{P4: ablações.} Com a taxa escolhida na validação para cada variante, as estratégias ficam próximas (Tabela~\ref{tab:abl}): o agendador acrescenta +0,005 \ci{0,003}{0,008} e o LLRD +0,003 \ci{0,001}{0,005}, efeitos do tamanho da variação entre reexecuções idênticas (0,005); só o efeito combinado (LLRD contra taxa constante, +0,008 \ci{0,005}{0,011}) é robusto. O fator dominante é a taxa: a taxa constante a 3e-5 cai para 0,841 ($-$0,043 contra 1e-5), e a taxa de 1e-5 ainda está na borda da grade. O aumento de dados tem efeito claro, +0,011 \ci{0,008}{0,015} de AUC-ROC e +0,023 de AUC-PR, e sem ele a validação atinge o pico nas épocas 2--4. As duas políticas empatam (+0,001 \ci{$-$0,001}{0,004}), e a principal se justifica por ser menos destrutiva.
 
 \begin{table}[t]
 \centering
@@ -170,15 +171,17 @@ PA & 278/2765 & 0,894 & 0,65 & 0,91 & +0,024 \ci{0,011}{0,037} \\
 \label{fig:casos}
 \end{figure*}
 
-\textbf{P5: explicabilidade.} No teste de randomização, apenas o Grad-CAM depende dos pesos: com a rede inteira randomizada, a correlação de Spearman com o mapa original fica entre $-$0,16 e 0,12. O IG mantém correlação de 0,26 a 0,72 e se aproxima da intensidade da própria imagem, e o \emph{rollout} não muda quando a cabeça é randomizada. As conclusões de localização, portanto, apoiam-se no Grad-CAM. Nos 1.324 positivos, o mapa a priori acerta 0,557 \ci{0,517}{0,595} no \emph{pointing game}, mais que o Grad-CAM de qualquer modelo (0,44 a 0,54). Restrito aos verdadeiros positivos, só o XRV supera o a priori (+0,074 \ci{0,031}{0,121}). O DINOv2 FT empata com ele. Nos falsos negativos, o Grad-CAM quase nunca cai na caixa (0,02 a 0,06) e concentra 0,49 a 0,70 da energia na faixa de borda que ocupa 36\% da área, o que sugere uso de marcadores de texto, eletrodos e bordas do campo quando não há opacidade evidente (Fig.~\ref{fig:casos}), um atalho do tipo descrito por DeGrave et al.~\cite{degrave2021}. O IG do DINOv2 FT acerta 0,78 (0,02 no congelado), mas, sem passar no teste de sanidade, esse número não indica plausibilidade clínica.
+\textbf{P5: explicabilidade.} No teste de randomização, apenas o Grad-CAM depende dos pesos: com a rede inteira randomizada, a correlação de Spearman com o mapa original fica entre $-$0,16 e 0,12. O IG mantém correlação de 0,26 a 0,72 e se aproxima da intensidade da própria imagem, e o \emph{rollout} não muda quando a cabeça é randomizada. As conclusões de localização, portanto, apoiam-se no Grad-CAM. Nos 1.324 positivos, o mapa a priori acerta 0,557 \ci{0,517}{0,595} no \emph{pointing game}, mais que o Grad-CAM de qualquer modelo (0,44 a 0,54). Restrito aos verdadeiros positivos, só o XRV supera o a priori (+0,074 \ci{0,031}{0,121}). O DINOv2 FT empata com ele. Nos falsos negativos, o Grad-CAM quase nunca cai na caixa (0,02 a 0,06) e concentra 0,49 a 0,70 da energia na faixa de borda que ocupa 36\% da área, o que sugere uso de marcadores de texto, eletrodos e bordas do campo quando não há opacidade evidente (Fig.~\ref{fig:casos}), um atalho do tipo descrito por DeGrave et al.~\cite{degrave2021}.
 
-\textbf{Análise de erro.} Os falsos positivos do DINOv2 FT são quase todos da classe ``No Lung Opacity / Not Normal'' (37\% dessas imagens, contra 1\% das normais): o modelo separa normal de anormal e confunde pneumonia com outras anormalidades. Dos positivos, 11\% são perdidos pelos três modelos com ajuste fino, candidatos a ambiguidade real ou ruído de rótulo, o que não foi verificado.
+\textbf{Análise de erro.} Os falsos positivos do DINOv2 FT são quase todos da classe ``No Lung Opacity / Not Normal'' (37\% dessas imagens, contra 1\% das normais): o modelo separa normal de anormal e confunde pneumonia com outras anormalidades. Dos positivos, 11\% são perdidos pelos três modelos com ajuste fino, possível ambiguidade ou ruído de rótulo, não verificado.
 
 \textbf{Limitações.} Uma só resolução (224~px); arquitetura e pré-treino confundidos em P2; grade de taxa de dois pontos, na borda em alguns modelos; sobreposição de pacientes CheXpert--NIH descartada pela origem institucional, não verificada; mapas de uma semente; e avaliação de classificação, não de detecção.
 
 \section{Conclusão}
 
-Com uma partição agrupada pelo paciente real, que corrige um vazamento que afetaria 70\% do teste, modelos pré-treinados superam o baseline clássico por até 0,083 de AUC-ROC, e o ajuste fino é necessário nas duas famílias. O DINOv2 é o melhor modelo, mas sua vantagem sobre a ResNet50 é pequena e concentrada em lesões pequenas; o pré-treino médico não supera o geral com o orçamento usado. No ajuste fino, a escolha da taxa pesa mais que a estratégia, e o aumento de dados acrescenta 0,011. Os modelos usam a incidência AP/PA como prior, e os mapas confiáveis (Grad-CAM) não localizam melhor que a distribuição a priori das lesões. Próximos passos: maior resolução, limiar por incidência pré-registrado e avaliação da detecção.
+Com uma partição agrupada pelo paciente real, que corrige um vazamento que afetaria 70\% do teste, modelos pré-treinados superam o baseline clássico por até 0,083 de AUC-ROC, e o ajuste fino é necessário nas duas famílias. O DINOv2 é o melhor modelo, mas sua vantagem sobre a ResNet50 é pequena e concentrada em lesões pequenas; o pré-treino médico não supera o geral com o orçamento usado. No ajuste fino, a escolha da taxa pesa mais que a estratégia, e o aumento de dados acrescenta 0,011. Os modelos usam a incidência AP/PA como prior, e o Grad-CAM não localiza melhor que um mapa a priori. Próximos passos: maior resolução, limiar por incidência pré-registrado e avaliação da detecção.
+
+\textbf{Uso de IA generativa.} ChatGPT e Claude apoiaram programação, depuração e revisão do texto; a equipe verificou código, resultados e referências.
 
 \bibliographystyle{IEEEtran}
 \begin{thebibliography}{99}
