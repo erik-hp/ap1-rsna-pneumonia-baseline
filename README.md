@@ -21,13 +21,12 @@ Repositório da **Equipe E1** na disciplina **Tópicos Especiais em Sistemas de 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
 python -m pip install --upgrade pip
-pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu   # ou a build CUDA
-pip install -r requirements.txt -r requirements-dl.txt
+pip install -r requirements.txt -r requirements-dl.txt   # torch 2.15.0 do PyPI; para CPU leve: --index-url https://download.pytorch.org/whl/cpu
 pip install -e .
-pytest -q        # 76 testes passam, 1 é pulado
+pytest -q        # 78 testes passam (~3 min em CPU)
 ```
 
-Sem `requirements-dl.txt` só os testes do TP1 rodam (os da AP2 são pulados). As execuções do artigo foram feitas em kernels do Kaggle (GPU T4, Python 3.13.16, torch 2.11.0+cu130 da imagem do Kaggle, timm 1.0.31, torchxrayvision 1.5.7); as versões efetivas ficam em `results/*/run_info.json`.
+Sem `requirements-dl.txt` só os testes do TP1 rodam (38 passam e 4 arquivos da AP2 são pulados). Conferido em clone limpo com Python 3.11 em 06/12/2026. As execuções do artigo foram feitas em kernels do Kaggle (GPU T4, Python 3.13.16, torch 2.11.0+cu130 da imagem do Kaggle, timm 1.0.31, torchxrayvision 1.5.7); as versões efetivas ficam em `results/*/run_info.json`.
 
 ### Caminho curto: regenerar as tabelas e figuras a partir dos pesos (sem retreinar)
 
@@ -41,7 +40,7 @@ Cada etapa tem um kernel em `kaggle/` (índice com commit, tempo e saída em `ka
 
 | Etapa | Comando (ou kernel) | Hardware e tempo | Saída | Documentação |
 | --- | --- | --- | --- | --- |
-| 1. Baselines do TP1 no treino completo | `python scripts/extract_features.py --raw <dados> --out data/processed_full --sampling all --skip-regions --jobs -1` e depois `python scripts/run_holdout_baselines.py --features data/processed_full/features_all.csv --split splits/rsna_patient_split_seed42.csv --output-dir results/ap2_baselines` | CPU; extração ~0,05 s/imagem por núcleo (~25 min em 1 núcleo); baselines: BASELINE_TIME | `results/ap2_baselines/` | `docs/ap2_particao_e_baselines.md` |
+| 1. Baselines do TP1 no treino completo | `python scripts/extract_features.py --raw <dados> --out data/processed_full --sampling all --skip-regions --jobs -1` e depois `python scripts/run_holdout_baselines.py --features data/processed_full/features_all.csv --split splits/rsna_patient_split_seed42.csv --output-dir results/ap2_baselines` | CPU; extração ~0,05 s/imagem por núcleo (~25 min em 1 núcleo); baselines: 21 min com 4 núcleos (conferido em 06/12/2026: `summary_test.csv` e `predictions.csv` idênticos aos versionados) | `results/ap2_baselines/` | `docs/ap2_particao_e_baselines.md` |
 | 2. Sonda linear (congelado) | kernel `ap2-linear-probe-rsna` (`scripts/run_linear_probe.py`) | T4, 12 min | `results/ap2_linear_probe/` | `docs/ap2_linear_probe.md` |
 | 3. Ajuste fino | kernels `ap2-ft-resnet50`, `ap2-ft-dinov2`, `ap2-ft-xrv-chex-lr2` (`scripts/run_finetune.py --save-weights`) | T4; 33, 93 e 35 min (3 sementes); os pesos do XRV publicados passam antes por `ap2-xrv-weights-repaired` (CPU) | `results/ap2_finetune/` + pesos | `docs/ap2_finetune.md`, `docs/ap2_pesos.md` |
 | 4. Ablações (DINOv2) | kernels `ap2-abl-dinov2`, `ap2-abl-dinov2-weights-sched`, `ap2-abl-dinov2-weights-aug` | T4; 8,2 h (`ap2-abl-dinov2`, sem pesos), 3,6 h e 3,4 h (com pesos) | `results/ap2_ablation/` | `docs/ap2_ablation.md` |
