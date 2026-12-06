@@ -2,6 +2,36 @@
 
 Scripts enviados como kernels privados (GPU T4, Internet ligada, competição rsna-pneumonia-detection-challenge anexada). Cada um clona o repositório num commit fixo, roda um script de `scripts/` e imprime as saídas pequenas (sem pesos) como tar.gz em base64 no log. Os pesos `weights_seed*.pt` ficam em `/kaggle/working` de cada kernel. O Kaggle aceita no máximo 2 sessões de GPU em lote ao mesmo tempo.
 
+## Índice de todos os kernels
+
+Para reproduzir numa conta nova: criar um notebook/script no Kaggle com o conteúdo do arquivo, anexar a competição
+`rsna-pneumonia-detection-challenge` (é preciso ter aceitado as regras dela), ligar a Internet e escolher o acelerador
+indicado. Onde está `COMMIT = "__COMMIT__"`, troque pelo commit da tabela. Kernels que leem pesos de outros kernels
+(`kernelDataSources`) devem anexar os seus próprios outputs ou os datasets públicos de pesos
+(`erikholanda/ap2-rsna-pneumonia-weights` e `-ablation`); os scripts procuram `**/<config>/weights_seed<k>.pt`.
+
+| Kernel (arquivo) | Commit | Acelerador e tempo | Script | Saída / uso |
+| --- | --- | --- | --- | --- |
+| `ap2-linear-probe-rsna` | b046551 | T4, 12 min | `run_linear_probe.py` | `results/ap2_linear_probe/` (sonda congelada, 2 modelos × 3 sementes) |
+| `ap2-ft-resnet50` | b046551 | T4, 33 min | `run_finetune.py --models resnet50_in1k --save-weights` | `results/ap2_finetune/resnet50_*` e pesos |
+| `ap2-ft-dinov2` | b046551 | T4, 93 min | `run_finetune.py --models dinov2_vitb14 --save-weights` | `results/ap2_finetune/dinov2_*` e pesos |
+| `ap2-ft-xrv-chex` | b046551 | T4 | `run_finetune.py --models xrv_densenet121_chex` | 1ª execução do XRV (grade de LR baixa), substituída pela seguinte; ver `docs/ap2_finetune.md` |
+| `ap2-ft-xrv-chex-lr2` | 5f215ae | T4, 35 min | idem, grade {3e-4, 1e-3, 3e-3} | `results/ap2_finetune/xrv_*` (métricas do artigo) |
+| `ap2-xrv-weights-repaired` | 7386b74 | CPU | `repair_xrv_weights.py` | pesos publicados do XRV (BN de `norm0` reestimada; ver `docs/ap2_pesos.md`) |
+| `ap2-abl-dinov2` | 021d2c5 | T4, 8,2 h | `run_finetune.py` (4 variantes, sem pesos) | `results/ap2_ablation/execucao1_sem_pesos/` e seleção de LR |
+| `ap2-abl-dinov2-weights-sched` | c42755b | T4, 3,6 h | `run_finetune.py` (constante e cosseno a 1e-5, `--save-weights`) | `results/ap2_ablation/` e dataset `-ablation` |
+| `ap2-abl-dinov2-weights-aug` | c42755b | T4, 3,4 h | `run_finetune.py` (aumento `none` e `alt` a 1e-4, `--save-weights`) | idem |
+| `ap2-explain` | 74e8a6e | T4, 2,1 h | `run_explain.py` | `results/ap2_explain/` |
+| `ap2-explain-xrv` | 1a0854b | T4, 11 min | `run_explain.py` (só XRV) | idem |
+| `ap2-explain-igblur` | c54e90e | T4 | `run_explain.py --ig-only --ig-baseline blur` | idem |
+| `ap2-ig-convergence` | c54e90e | T4 | `ig_convergence.py` | `results/ap2_explain/ig_convergence/` |
+| `ap2-explain-export` | — | CPU | — | só reexporta arquivos grandes de `ap2-explain` pelo log |
+| `ap2-infer-shard` (×5) | 3e9ccc6 | CPU, ~3,4 h cada | `infer_scores.py` | cache de escores para o notebook quando não há GPU |
+| `ap2-reproduce` | 3e9ccc6 | T4 ~25 min (ou CPU com o cache acima) | executa `notebooks/ap2_reproducao_pesos.ipynb` | `results/ap2_reproducao/` |
+
+Os kernels `ap2-abl-dinov2-export`, `ap2-abl-weights-export` e `ap2-abl-weights-upload`, citados abaixo, só
+reexportaram saídas e enviaram os pesos ao dataset público; não fazem parte da reprodução e não estão versionados.
+
 ## Explicabilidade (AP2, Seção 6)
 
 | Kernel | Commit | O que faz |

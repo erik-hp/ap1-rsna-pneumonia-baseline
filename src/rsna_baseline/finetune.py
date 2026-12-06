@@ -10,9 +10,11 @@ Decisões, marcadas como suposições para o artigo (F1 a F12):
   timm -> replica 1 canal em 3 e aplica média/desvio do pretrained_cfg;
   TorchXRayVision -> 1 canal, x * 2048 - 1024, a faixa [-1024, 1024] que o
   `xrv.datasets.normalize` produz a partir de 8 bits.
-- F3 Modelo médico = `densenet121-res224-chex` (só CheXpert, Stanford). NÃO usar
-  os pesos -all, -nih, -rsna, -mimic_nb etc. nem RAD-DINO: incluem o NIH
-  ChestX-ray14, de onde vêm as imagens do RSNA (vazamento).
+- F3 Modelo médico = `densenet121-res224-chex` (só CheXpert, Stanford). Os pesos
+  -all, -nih, -rsna e o RAD-DINO incluem o NIH ChestX-ray14, de onde vêm as
+  imagens do RSNA (vazamento). Os de MIMIC (-mimic_ch, -mimic_nb) e PadChest
+  (-pc) não incluem o NIH, mas também são recusados: o modelo médico foi fixado
+  no CheXpert antes de qualquer avaliação, para não escolhê-lo pelo teste.
 - F4 Cabeça nova: Linear(d, 1) sobre GAP (CNNs) ou [CLS; média dos patches]
   (DINOv2), a mesma representação do linear probe.
 - F5 Perda BCE com pos_weight = neg/pos do treino, igual ao probe.
@@ -59,7 +61,10 @@ MODELS = {
     "xrv_densenet121_chex": {"kind": "xrv", "weights": "densenet121-res224-chex"},
 }
 
-# Pesos do TorchXRayVision que viram NIH ChestX-ray14 (ou o próprio RSNA): proibidos.
+# Pesos do TorchXRayVision recusados. "all", "nih", "rsna", "pc-nih-rsna-siim" e "kaggle"
+# viram o NIH ChestX-ray14 ou o próprio RSNA (vazamento). "mimic_*" e "padchest" NÃO viram
+# o NIH; são recusados só porque o modelo médico foi fixado no CheXpert a priori.
+XRV_LEAKY = ("all", "nih", "rsna", "pc-nih-rsna-siim", "kaggle")
 XRV_FORBIDDEN = ("all", "nih", "rsna", "pc-nih-rsna-siim", "mimic_nb", "mimic_ch", "padchest", "kaggle")
 
 
@@ -90,7 +95,9 @@ class XRVFeatures(nn.Module):
         if weights is not None:
             tag = weights.split("-")[-1]
             if tag in XRV_FORBIDDEN:
-                raise ValueError(f"pesos XRV '{weights}' viram NIH/RSNA: vazamento")
+                motivo = ("viram NIH/RSNA: vazamento" if tag in XRV_LEAKY
+                          else "não usados: o modelo médico foi fixado no CheXpert a priori")
+                raise ValueError(f"pesos XRV '{weights}' recusados ({motivo})")
             net = xrv.models.DenseNet(weights=weights)
         else:
             net = xrv.models.DenseNet(weights=None)

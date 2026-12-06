@@ -2,6 +2,9 @@ import hashlib
 
 import numpy as np
 import pandas as pd
+import pytest
+
+pytest.importorskip("torch")  # reproduce.py importa torch; sem requirements-dl.txt o teste é pulado
 
 from rsna_baseline import reproduce as R
 from rsna_baseline.holdout import METRICS, youden_threshold
